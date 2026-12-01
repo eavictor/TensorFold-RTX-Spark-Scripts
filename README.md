@@ -80,16 +80,16 @@
 | `-Port` | 8080 | API 埠號 |
 | `-NoTest` | 關 | 加上去就不送測試問題 |
 | `-LocalOnly` | 關 | 只給這台電腦用（127.0.0.1），不用 API key、不動防火牆 |
-| `-ApiKey` | `eavictor` | 改用別的 API key，例如 `.\4-run.ps1 -ApiKey my-key`。只能用英文字母、數字和 `. _ ~ -`。指定一次就會存起來，之後不用再給，舊的 key 會失效 |
+| `-ApiKey` | 無 | 改用自己指定的 API key，例如 `.\4-run.ps1 -ApiKey my-tensorfold-key-2026`。至少 16 個字元，只能用英文字母、數字和 `. _ ~ -`。指定一次就會存起來，之後不用再給，舊的 key 會失效 |
 | `-NewKey` | 關 | 改用隨機產生的 48 字元 API key，舊的 key 會失效 |
 
 ### 讓其他機器連進來（預設）
 
-> **API key 預設是 `eavictor`**，直接雙擊 `4-run.cmd` 就是用這組。想換成自己的 key：
+> **第一次執行會隨機產生 48 字元的 API key**，存起來之後每次雙擊 `4-run.cmd` 都用同一組，啟動完成後畫面會列出來。想換成自己的 key：
 >
 > ```powershell
-> .\4-run.ps1 -ApiKey 你自己的key   # 自己指定（英文字母、數字和 . _ ~ -）
-> .\4-run.ps1 -NewKey              # 或讓 script 隨機產生 48 字元的 key
+> .\4-run.ps1 -ApiKey 你自己的key   # 自己指定（至少 16 個字元，英文字母、數字和 . _ ~ -）
+> .\4-run.ps1 -NewKey              # 或重新隨機產生一組 48 字元的 key
 > ```
 >
 > 換一次就會存起來，之後雙擊 `4-run.cmd` 都用新的 key。只給這台電腦自己用的話，加 `-LocalOnly`。
@@ -97,7 +97,7 @@
 | 項目 | 做法 |
 |---|---|
 | 監聽位址 | `--host 0.0.0.0`，同一個區域網路的機器都能連 |
-| API key | 預設 `eavictor`，存在 `%USERPROFILE%\source\repos\TensorFold\lan\api-key.txt`，檔案權限只給你的帳號。沒帶 key 的請求會被拒絕 |
+| API key | 第一次執行時隨機產生（48 字元），存在 `%USERPROFILE%\source\repos\TensorFold\lan\api-key.txt`，檔案權限只給你的帳號。沒帶 key 的請求會被拒絕 |
 | Host 檢查 | 伺服器只接受列在 `--allowed-host` 的名稱，script 會自動把這台電腦的區域網路 IP 和電腦名稱加進去 |
 | 防火牆 | 第一次執行時新增規則 `TensorFold (TCP 8080)`：只開這個埠號、只限這支伺服器程式、只限同一個子網路、只在私人/網域網路。會跳一次系統管理員確認 |
 | 公用網路 | Windows 在「公用網路」會擋掉連進來的連線，script 會提示。要開放就到 設定 > 網路和網際網路 > 這個網路的內容，改成「私人網路」 |
@@ -107,7 +107,7 @@
 | 欄位 | 這台電腦 | 其他機器 |
 |---|---|---|
 | Base URL | `http://127.0.0.1:8080/v1` | `http://<畫面上列的 IP>:8080/v1` |
-| API key | `eavictor`（或你改過的 key） | `eavictor`（或你改過的 key） |
+| API key | 畫面上列的 key | 畫面上列的 key |
 | Model | `flash-next` | `flash-next` |
 
 `5-remove-build` 會保留 key 和防火牆規則；`6-remove-all` 會一起刪掉。
