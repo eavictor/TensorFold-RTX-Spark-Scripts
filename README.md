@@ -1,0 +1,140 @@
+# TensorFold × RTX Spark（Windows on Arm）自動化 script
+
+這個資料夾可以放在任何地方，script 都能執行。**雙擊 `.cmd` 就會跑對應的 script**，跑完會停住讓你看結果。
+
+| 順序 | 雙擊 | 做什麼 | 大約時間 |
+|---|---|---|---|
+| 1 | `1-setup.cmd` | 檢查與安裝編譯環境；抓 GitHub 上 TensorFold **最新的發布版本** | 幾分鐘（要補裝 VS 元件會更久） |
+| 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold 和 grammar（畫面會顯示 Zig 的進度列）、跑 GPU 測試；失敗時準備 AI debug | 第一次十幾分鐘以上 |
+| 3 | `3-pull.cmd` | 下載 TensorFold 官方的 Qwen3.8 Flash Next MLX 4-bit + MTP（約 113 GB） | 看網速 |
+| 4 | `4-run.cmd` | 在新視窗啟動伺服器（預設開放給區域網路的其他機器），載入完成後送一個中文問題測試 | 載入約 1 分鐘 |
+
+每一步都可以重複執行，已經完成的部分會跳過。前一步出現紅色 `[X]` 就先處理，不要直接跳下一步。
+
+### 移除
+
+| 雙擊 | 刪除 | 保留 |
+|---|---|---|
+| `5-remove-build.cmd` | 編譯環境：TensorFold 原始碼（含 `.git`、`.zig-cache`、xgrammar）、Zig 和它的快取、CUDA Toolkit（含 Nsight） | `zig-out`（伺服器、`tfgrammar.dll`）、`logs`、模型、NVIDIA 驅動。`4-run.cmd` 照常能用 |
+| `6-remove-all.cmd` | 上面全部，加上 `zig-out`、`logs`、整個 TensorFold 資料夾、模型（約 113 GB） | NVIDIA 驅動 |
+
+- **NVIDIA 驅動兩支都不會動**：這套只能在 RTX Spark 上跑，驅動是顯示卡本身要用的。
+- Visual Studio 和 Git 會個別問要不要移除，直接按 Enter 就是保留（其他專案可能也在用）。
+- 刪之前會列出清單和大小，輸入 `y` 才開始。CUDA、Visual Studio、Git 的解除安裝會跳一次系統管理員確認。
+- `5-remove-build` 刪之前會檢查伺服器需要的 DLL：有 DLL 只在 CUDA Toolkit 或 Visual Studio 裡的話，先複製到執行檔旁邊；刪完會再確認伺服器能啟動、`tfgrammar.dll` 能載入。
+- 不會改回來的設定：系統長路徑（開著無害）、git 全域設定 `core.longpaths`、`core.autocrlf`。
+- 刪完要重編或更新版本，從 `1-setup.cmd` 重新開始即可，會全部裝回來。
+
+## 東西會裝在哪（全部用預設位置）
+
+| 項目 | 位置 | 怎麼裝 |
+|---|---|---|
+| Visual Studio 2026 Community（ARM64 C++ 編譯器） | VS 預設位置 | 沒裝的話，下載官方安裝程式（核對 Microsoft 數位簽章）自動安裝；已經有的話只補裝 ARM64 元件 |
+| NVIDIA 驅動（617.21 以上） | NVIDIA 預設位置 | **要手動裝**：沒有或太舊時 `1-setup` 會停止、開下載頁，裝好再重跑 |
+| CUDA Toolkit 13.x（arm64） | NVIDIA 預設位置 | **要手動裝**：winget 沒有 arm64 版。缺少時 `1-setup` 會停止、開下載頁，裝好再重跑 |
+| Git | Git 預設位置 | winget |
+| Zig（版本照原始碼的 `.zig-version`，v1.3.7 是 0.17.0） | winget 預設位置（`%LOCALAPPDATA%\Microsoft\WinGet\Packages`）；winget 沒有該版本時放 `%LOCALAPPDATA%\Programs\zig` | 先用 winget；沒有就從 ziglang.org 下載並核對檢查碼 |
+| TensorFold 原始碼 | `%USERPROFILE%\source\repos\TensorFold` | git clone 最新的發布版本（vX.Y.Z tag）；舊的 `C:\dev\TensorFold` 會自動搬過來 |
+| xgrammar 原始碼 | `%USERPROFILE%\source\repos\TensorFold\xgrammar`（跟官方 `docs/WINDOWS.md` 一樣放在 TensorFold 資料夾裡） | 版本照 `docs/WINDOWS.md` 指定的（v1.3.7 是 v0.2.8） |
+| 模型 | Hugging Face 預設快取 `%USERPROFILE%\.cache\huggingface\hub` | `tensorfold-native pull` |
+| 紀錄檔 | `%USERPROFILE%\source\repos\TensorFold\logs` | 每次執行都會產生新的檔案 |
+
+舊的 `C:\tools\zig` 會從 PATH 拿掉，但資料夾不會刪，確認用不到後自己刪。
+
+## 版本更新與修正檔
+
+`1-setup` 每次執行都會查 GitHub 上 TensorFold 最新的 `vX.Y.Z` tag，有新版就切換過去（舊版修正改過的檔案會先還原）。Zig 和 xgrammar 的版本也會跟著新版的要求走。
+
+修正檔用版本命名：`tensorfold-<版本>-windows-arm64.patch`，要放在這些 script 旁邊。`2-build` 只會套用**跟目前原始碼版本完全一樣**的修正檔：
+
+| 狀況 | 2-build 怎麼做 |
+|---|---|
+| 有這個版本的修正檔 | 套用後編譯（已套用就跳過） |
+| 新版，還沒有修正檔 | 用原版直接試編。成功就不需要修正檔 |
+| 試編失敗（或 GPU 測試沒通過） | 在 `logs\ai-debug-<時間>\` 整理好 `errors.txt`、`environment.txt`、`full.log`、舊版修正檔和 `prompt.md`，提示詞自動複製到剪貼簿，並打開資料夾 |
+| 有裝 Claude Code（`claude` 指令） | 會問要不要開一個 Claude Code 視窗，直接在原始碼資料夾裡照 `prompt.md` 修，最後產生新版的修正檔放到這個資料夾 |
+
+修正檔做好之後，重跑 `2-build.cmd` 驗證：編譯成功，而且 GPU 測試 `glue` 全部 byte-equal 才算數。
+
+### 目前的修正檔：`tensorfold-1.3.7-windows-arm64.patch`
+
+| 檔案 | 問題 | 修正 |
+|---|---|---|
+| `zig/kernels/cuda/fn_int4.cu` | 顯式實例化少寫 `__restrict__`，MSVC 規則下型別對不上，出現 21 個 `no instance … matches` | 3 個巨集的指標參數補上 `__restrict__`，跟 kernel 宣告一致 |
+| `zig/tests/qwen3_asr_cuda.zig` | 計時函式直接呼叫 Linux 的 `clock_gettime` | 改用 TensorFold 自己的跨平台介面 |
+| `zig/build/muse.zig` | `tf-muse`（多機分散執行的輔助程式）用到 Linux 才有的功能 | 在 Windows 上不編譯 |
+
+## 4-run 的參數
+
+雙擊 `4-run.cmd` 會用預設值。要改參數，在 PowerShell 裡執行，例如：
+
+```powershell
+.\4-run.ps1 -Context 65536 -NoThinking
+```
+
+| 參數 | 預設 | 說明 |
+|---|---|---|
+| `-Context` | 131072 | 每個 stream 的 token 上限，最多 262144 |
+| `-Parallel` | 2 | 同時處理幾個請求；131072 × 2 約 8 GiB。要 4 個就搭配 `-Context 65536`（約 10 GiB） |
+| `-NoThinking` | 關 | 加上去就不思考、直接回答 |
+| `-Port` | 8080 | API 埠號 |
+| `-NoTest` | 關 | 加上去就不送測試問題 |
+| `-LocalOnly` | 關 | 只給這台電腦用（127.0.0.1），不用 API key、不動防火牆 |
+| `-ApiKey` | `eavictor` | 改用別的 API key，例如 `.\4-run.ps1 -ApiKey my-key`。只能用英文字母、數字和 `. _ ~ -`。指定一次就會存起來，之後不用再給，舊的 key 會失效 |
+| `-NewKey` | 關 | 改用隨機產生的 48 字元 API key，舊的 key 會失效 |
+
+### 讓其他機器連進來（預設）
+
+> **API key 預設是 `eavictor`**，直接雙擊 `4-run.cmd` 就是用這組。想換成自己的 key：
+>
+> ```powershell
+> .\4-run.ps1 -ApiKey 你自己的key   # 自己指定（英文字母、數字和 . _ ~ -）
+> .\4-run.ps1 -NewKey              # 或讓 script 隨機產生 48 字元的 key
+> ```
+>
+> 換一次就會存起來，之後雙擊 `4-run.cmd` 都用新的 key。只給這台電腦自己用的話，加 `-LocalOnly`。
+
+| 項目 | 做法 |
+|---|---|
+| 監聽位址 | `--host 0.0.0.0`，同一個區域網路的機器都能連 |
+| API key | 預設 `eavictor`，存在 `%USERPROFILE%\source\repos\TensorFold\lan\api-key.txt`，檔案權限只給你的帳號。沒帶 key 的請求會被拒絕 |
+| Host 檢查 | 伺服器只接受列在 `--allowed-host` 的名稱，script 會自動把這台電腦的區域網路 IP 和電腦名稱加進去 |
+| 防火牆 | 第一次執行時新增規則 `TensorFold (TCP 8080)`：只開這個埠號、只限這支伺服器程式、只限同一個子網路、只在私人/網域網路。會跳一次系統管理員確認 |
+| 公用網路 | Windows 在「公用網路」會擋掉連進來的連線，script 會提示。要開放就到 設定 > 網路和網際網路 > 這個網路的內容，改成「私人網路」 |
+
+啟動完成後畫面會列出網址和 key。client 這樣設定：
+
+| 欄位 | 這台電腦 | 其他機器 |
+|---|---|---|
+| Base URL | `http://127.0.0.1:8080/v1` | `http://<畫面上列的 IP>:8080/v1` |
+| API key | `eavictor`（或你改過的 key） | `eavictor`（或你改過的 key） |
+| Model | `flash-next` | `flash-next` |
+
+`5-remove-build` 會保留 key 和防火牆規則；`6-remove-all` 會一起刪掉。
+
+## 2-build 的參數
+
+```powershell
+.\2-build.ps1 -Clean       # 清掉舊的編譯結果全部重編
+.\2-build.ps1 -SkipTests   # 不跑 GPU 測試
+```
+
+## 用在其他 Windows on Arm 機器（例如 DGX Station for Windows）
+
+這套 script 是照 RTX Spark（sm_121）寫的。換到其他有 NVIDIA GPU 的 Windows on Arm 機器，只要改 `2-build.ps1` 開頭設定區的一個參數：
+
+```powershell
+$Sm = '121'    # 改成那張 GPU 的 compute capability，去掉小數點
+```
+
+查 compute capability：`nvidia-smi --query-gpu=name,compute_cap --format=csv`。例如顯示 `12.1` 就填 `121`、`10.3` 就填 `103`。
+
+- 前提是 TensorFold 已經支援那個 compute capability，不支援的話改了也編不過。
+- 機器上插了不只一張 GPU 的話，填要跑模型的那一張。
+- 其他地方不用改：`1-setup` 的驅動版本只檢查下限，新驅動一定會通過；畫面上寫「RTX Spark」和 N1X 的地方只是說明文字。
+
+## 注意
+
+- 模型是 TensorFold 官方的 `TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP`，這是它在 NVIDIA GPU 上主要驗證的 Flash Next 版本（官方在 GB10 上驗證；RTX Spark 跟 GB10 同為 sm_121）。「MLX 4-bit」只是權重格式，執行的是 TensorFold 自己的 CUDA kernel。
+- 跑模型時要插電，電源模式切到效能模式，不然 GPU 會降頻。
+- 一次只能跑一個模型。要換模型，先關掉伺服器視窗。
