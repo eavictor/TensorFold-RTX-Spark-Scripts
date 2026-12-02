@@ -7,7 +7,7 @@
 | 順序 | 雙擊 | 做什麼 | 大約時間 |
 |---|---|---|---|
 | 1 | `1-setup.cmd` | 檢查與安裝編譯環境；抓 TensorFold **固定的 v1.3.8 發布版本** | 幾分鐘（要補裝 VS 元件會更久） |
-| 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold、grammar、讀圖用的圖片解碼程式庫和讀影片用的 `tfvideo.dll`（畫面會顯示 Zig 的進度列）、跑 GPU 測試；失敗時準備 AI debug | 第一次十幾分鐘以上 |
+| 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold、grammar、讀圖用的圖片解碼程式庫和讀影片用的 `tfvideo.dll`（畫面會顯示 Zig 的進度列）、跑 GPU 測試；失敗時準備 AI debug<br>⚠️ **可能會被防毒軟體擋**（下載 FFmpeg DLL 那一段），見下面「防毒軟體可能會擋 `2-build`」 | 第一次十幾分鐘以上 |
 | 3 | `3-pull.cmd` | 下載 TensorFold 官方的 Qwen3.8 Flash Next MLX 4-bit + MTP（約 113 GB） | 看網速 |
 | 4 | `4-run.cmd` | 在新視窗啟動伺服器（預設開放給區域網路的其他機器、開啟讀圖），等模型載入完成（預設不送測試問題，要測試加 `-Test`） | 載入約 1 分鐘 |
 
