@@ -10,6 +10,12 @@
       有裝 Claude Code 的話，可以直接開一個 Claude Code 視窗來修
     - zig build native install -Dsm=121（RTX Spark N1X = sm_121）
     - 編譯 tfgrammar.dll（tool calling / 結構化輸出需要）
+    - 編譯讀圖（--vision）用的圖片解碼程式庫，放到 zig-out\native\lib：
+        turbojpeg.dll       libjpeg-turbo 3.1.4.1（JPEG；TensorFold 只認這一版）
+        libwebpdecoder.dll  libwebp 1.6.0（WebP；TensorFold 只認這一版）
+      原始碼放在 TensorFold\deps，用 CMake + MSVC 編成 ARM64、靜態連結 C runtime
+      （不依賴 Visual Studio 的 DLL，5-remove-build 之後照常能用）。已經編好的會跳過。
+      編不起來只會警告：伺服器照常能用，只是那種格式的圖片會被拒絕。
     - 跑 GPU 測試：tf-cuda-test info / smoke / glue
 
   參數：
@@ -30,6 +36,12 @@ $XgDir      = Join-Path $TfRoot 'xgrammar'   # 跟官方 docs/WINDOWS.md 一樣�
 $XgRepo     = 'https://github.com/mlc-ai/xgrammar'
 $XgFallbackTag = 'v0.2.8'
 $Sm         = '121'
+# 讀圖用的圖片解碼程式庫：版本要跟 TensorFold 要求的完全一樣（其他版本會被拒絕）
+$DepsDir    = Join-Path $TfRoot 'deps'
+$JpegRepo   = 'https://github.com/libjpeg-turbo/libjpeg-turbo.git'
+$JpegTag    = '3.1.4.1'
+$WebpRepo   = 'https://github.com/webmproject/libwebp.git'
+$WebpTag    = 'v1.6.0'
 # --------------------------------------
 
 function Step([string]$m) { Write-Host ''; Write-Host "==> $m" -ForegroundColor Cyan }
@@ -51,6 +63,17 @@ function Find-Zig([string]$Version) {
     $g = Get-Command zig -ErrorAction SilentlyContinue
     if ($g -and ((& $g.Source version 2>&1 | Out-String).Trim() -eq $Version)) { return $g.Source }
     return $null
+}
+function Get-PeArch([string]$Path) {
+    try {
+        $fs = [IO.File]::OpenRead($Path)
+        try {
+            $br = New-Object IO.BinaryReader($fs)
+            [void]$fs.Seek(0x3C, 'Begin'); $pe = $br.ReadInt32()
+            [void]$fs.Seek($pe + 4, 'Begin'); $m = [int]$br.ReadUInt16()
+        } finally { $fs.Close() }
+        switch ($m) { 0xAA64 { 'ARM64' } 0x8664 { 'x64' } 0x14C { 'x86' } default { 'unknown' } }
+    } catch { 'unknown' }
 }
 # 執行外部程式：畫面顯示、同時寫進紀錄檔，回傳結束代碼
 function Invoke-Logged([string]$Exe, [string[]]$ArgList, [string]$LogFile) {
@@ -286,7 +309,70 @@ $dll = Join-Path $TfRoot 'zig-out\native\lib\tfgrammar.dll'
 if ($code -ne 0 -or -not (Test-Path $dll)) { Warn "tfgrammar.dll 編譯失敗（紀錄：$grammarLog）。伺服器還是能跑，但 tool calling 會回 HTTP 400" } else { Ok $dll }
 Pop-Location
 
-# 8. GPU 測試
+# 8. 讀圖（--vision）用的圖片解碼程式庫
+# 從原始碼編 ARM64 DLL：官方沒有 Windows ARM64 的 libwebp，libjpeg-turbo 的官方 ARM64 版是安裝程式，
+# 自己編可以放在 TensorFold 資料夾裡、不動系統，版本也固定
+$LibDir = Join-Path $TfRoot 'zig-out\native\lib'
+$cmake = (Get-Command cmake -ErrorAction SilentlyContinue).Source
+function Build-DecoderDll([string]$Name, [string]$Repo, [string]$Tag, [string[]]$CMakeArgs, [string]$Pattern, [string]$OutName) {
+    Step "編譯 $OutName（$Name $Tag，讀圖用）"
+    $out = Join-Path $LibDir $OutName
+    $tagFile = "$out.version"
+    if ((Test-Path $out) -and (Test-Path $tagFile) -and ((Get-Content $tagFile -Raw).Trim() -eq $Tag)) { Ok "已經編好了：$out"; return }
+    if (-not $cmake) { Warn "找不到 CMake，跳過 $OutName：先重跑 1-setup.cmd 補裝 Visual Studio 的 CMake 元件"; return }
+    $src = Join-Path $DepsDir $Name
+    New-Item -ItemType Directory -Force -Path $DepsDir | Out-Null
+    if (-not (Test-Path (Join-Path $src '.git'))) {
+        Remove-Item -Recurse -Force $src -ErrorAction SilentlyContinue
+        & git clone --quiet --depth 1 --branch $Tag $Repo $src
+        if ($LASTEXITCODE -ne 0) { Warn "下載 $Name $Tag 原始碼失敗（網路？），跳過 $OutName"; return }
+    }
+    $cur = (& git -C $src describe --tags --exact-match HEAD 2>$null)
+    if ($cur -ne $Tag) {
+        & git -C $src fetch --quiet --depth 1 origin tag $Tag
+        & git -C $src checkout --quiet $Tag
+        $cur = (& git -C $src describe --tags --exact-match HEAD 2>$null)
+        if ($cur -ne $Tag) { Warn "$src 切不到 $Tag（目前 '$cur'），跳過 $OutName"; return }
+    }
+    $bld = Join-Path $DepsDir "build-$Name"
+    Remove-Item -Recurse -Force $bld -ErrorAction SilentlyContinue
+    $log = Join-Path $LogDir "$Name-$stamp.log"
+    # 明確指定 ARM64（CMake 本身可能是 x64 版、在模擬下執行，會誤判成 x64）；靜態連結 C runtime
+    $cfg = @('-S', $src, '-B', $bld, '-G', 'NMake Makefiles', '-DCMAKE_BUILD_TYPE=Release',
+             '-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_SYSTEM_PROCESSOR=ARM64',
+             '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
+             '-DCMAKE_POLICY_VERSION_MINIMUM=3.5') + $CMakeArgs
+    $c = Invoke-Logged $cmake $cfg $log
+    if ($c -eq 0) { $c = Invoke-Logged $cmake @('--build', $bld) $log }
+    if ($c -ne 0) { Warn "$OutName 編譯失敗（紀錄：$log）。伺服器照常能用，只是這種格式的圖片會被拒絕"; return }
+    $dll = Get-ChildItem $bld -Recurse -Filter '*.dll' -ErrorAction SilentlyContinue | Where-Object { $_.Name -like $Pattern } | Select-Object -First 1
+    if (-not $dll) { Warn "編譯回報成功，但在 $bld 找不到 $Pattern（紀錄：$log）"; return }
+    $arch = Get-PeArch $dll.FullName
+    if ($arch -ne 'ARM64') { Warn "$($dll.Name) 編成了 $arch，不是 ARM64，不使用（紀錄：$log）"; return }
+    New-Item -ItemType Directory -Force -Path $LibDir | Out-Null
+    Copy-Item $dll.FullName $out -Force
+    [IO.File]::WriteAllText($tagFile, $Tag, (New-Object Text.UTF8Encoding($false)))
+    # 確認不依賴 Visual Studio 的 C runtime DLL（5-remove-build 會刪掉 Visual Studio）
+    $deps = @(& dumpbin /nologo /dependents $out 2>$null | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() })
+    $crt = @($deps | Where-Object { $_ -match '^(vcruntime|msvcp|ucrtbase)' -or $_ -match '^api-ms-win-crt' })
+    if ($crt.Count -gt 0) { Warn "$OutName 依賴 $($crt -join '、')：現在能用，但移除 Visual Studio 後可能載入失敗" }
+    Ok "$out（ARM64$(if ($deps.Count) { '，依賴：' + ($deps -join '、') })）"
+}
+Build-DecoderDll 'libjpeg-turbo' $JpegRepo $JpegTag @('-DENABLE_STATIC=OFF', '-DENABLE_SHARED=ON', '-DWITH_TURBOJPEG=ON', '-DWITH_JAVA=OFF', '-DWITH_TOOLS=OFF', '-DWITH_TESTS=OFF', '-DWITH_CRT_DLL=OFF') 'turbojpeg.dll' 'turbojpeg.dll'
+Build-DecoderDll 'libwebp' $WebpRepo $WebpTag @('-DBUILD_SHARED_LIBS=ON', '-DWEBP_BUILD_ANIM_UTILS=OFF', '-DWEBP_BUILD_CWEBP=OFF', '-DWEBP_BUILD_DWEBP=OFF', '-DWEBP_BUILD_GIF2WEBP=OFF', '-DWEBP_BUILD_IMG2WEBP=OFF', '-DWEBP_BUILD_VWEBP=OFF', '-DWEBP_BUILD_WEBPINFO=OFF', '-DWEBP_BUILD_WEBPMUX=OFF', '-DWEBP_BUILD_EXTRAS=OFF', '-DWEBP_BUILD_LIBWEBPMUX=OFF') '*webpdecoder*.dll' 'libwebpdecoder.dll'
+# 讓伺服器自己確認認不認得這兩個 DLL（版本不對會寫 usable=false）
+$env:TENSORFOLD_LIBTURBOJPEG = Join-Path $LibDir 'turbojpeg.dll'
+$env:TENSORFOLD_LIBWEBP = Join-Path $LibDir 'libwebpdecoder.dll'
+try {
+    $caps = (& $server capabilities --json 2>$null | Out-String) | ConvertFrom-Json
+    foreach ($lib in @($caps.optional_libraries | Where-Object { $_.name -in @('libjpeg-turbo', 'libwebp') })) {
+        if ($lib.found -and $lib.usable -ne $false) { Ok "伺服器認得 $($lib.name)（$($lib.feature)）" }
+        elseif ($lib.found) { Warn "伺服器找到 $($lib.name) 但不能用：$($lib.problem)" }
+        else { Warn "伺服器找不到 $($lib.name)：$($lib.feature -replace '\s*\(--vision\)', '') 不能用" }
+    }
+} catch { Warn "沒辦法用 capabilities --json 確認解碼程式庫：$($_.Exception.Message)" }
+
+# 9. GPU 測試
 if (-not $SkipTests) {
     Step 'GPU 測試（smoke 裡有兩行 error 是故意測拒絕行為，最後是 PASS 就正常）'
     $testLog = Join-Path $LogDir "gpu-test-$stamp.log"

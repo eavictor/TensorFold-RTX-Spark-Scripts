@@ -17,6 +17,7 @@
     -Parallel 2        同時處理幾個請求，每多一個都要多佔記憶體
                        131072 x 2 約 8 GiB；要 4 個的話改用 -Context 65536 -Parallel 4（約 10 GiB）
     -NoThinking        關掉思考，直接回答（比較快）
+    -NoVision          關掉讀圖（預設會開 --vision，client 可以在訊息裡送圖片）
     -Port 8080         API 埠號
     -NoTest            不送測試問題
     -LocalOnly         只給這台電腦自己用（127.0.0.1，不用 key，不動防火牆）
@@ -24,12 +25,14 @@
     -ApiKey 你的key    指定 API key（至少 16 個字元，只能用英文字母、數字和 . _ ~ -），
                        會存起來，之後不用再給；舊的 key 會失效
   例：.\4-run.ps1 -Context 65536 -NoThinking
+      .\4-run.ps1 -NoVision
       .\4-run.ps1 -ApiKey my-tensorfold-key-2026
 #>
 param(
     [int]$Context = 131072,
     [int]$Parallel = 2,
     [switch]$NoThinking,
+    [switch]$NoVision,
     [int]$Port = 8080,
     [switch]$NoTest,
     [switch]$LocalOnly,
@@ -85,6 +88,38 @@ if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyCon
 $argList = @('serve', $ModelRepo, '--name', $ServeName, '--parallel', $Parallel, '--context', $Context,
              '--temperature', '0', '--port', $Port)
 if ($NoThinking) { $argList += '--no-thinking' }
+# 圖片解碼程式庫（步驟 2 編在 zig-out\native\lib）：用環境變數指給伺服器
+# libwebpdecoder.dll 一定要這樣指定（TensorFold 在 Windows 上不會自己找這個檔名）；已經自己設定的就不動
+$srvLib = Join-Path $TfRoot 'zig-out\native\lib'
+foreach ($pair in @(@('TENSORFOLD_LIBTURBOJPEG', 'turbojpeg.dll'), @('TENSORFOLD_LIBWEBP', 'libwebpdecoder.dll'))) {
+    $p = Join-Path $srvLib $pair[1]
+    if (-not [Environment]::GetEnvironmentVariable($pair[0], 'Process') -and (Test-Path $p)) { [Environment]::SetEnvironmentVariable($pair[0], $p, 'Process') }
+}
+# 讀圖預設開啟；這一版不支援或 -Parallel 小於 2 時，提醒後改成只收文字，伺服器照常啟動
+# 用 capabilities --json 判斷（serve --help 不一定會列出 --vision）
+$Vision = -not $NoVision
+if ($Vision) {
+    $caps = $null
+    try { $caps = (& $server capabilities --json 2>$null | Out-String) | ConvertFrom-Json } catch { }
+    $flagNames = @()
+    if ($caps -and $caps.serve -and $caps.serve.flags) { $flagNames = @($caps.serve.flags.PSObject.Properties.Name) }
+    if (-not $caps) { Warn '讀不到 capabilities --json，沒辦法確認能不能讀圖：這次只收文字'; $Vision = $false }
+    elseif ($flagNames -notcontains '--vision') { Warn '這一版的 tensorfold-native 沒有 --vision 參數：這次只收文字'; $Vision = $false }
+    elseif ($Parallel -lt 2) { Warn 'Flash Next 在 CUDA 上讀圖要 -Parallel 2 以上：這次只收文字'; $Vision = $false }
+    else {
+        $argList += '--vision'
+        # 圖片解碼程式庫：缺少或版本不對時，該格式的圖片會被拒絕
+        foreach ($lib in @($caps.optional_libraries | Where-Object { $_.feature -match '--vision' -and $_.feature -notmatch 'PDF' })) {
+            $what = $lib.feature -replace '\s*\(--vision\)', ''
+            if (-not $lib.found) {
+                $hint = if ($lib.name -in @('libjpeg-turbo', 'libwebp')) { '，重跑 2-build.cmd 會編出來' } else { '' }
+                Warn "缺少 $($lib.soname)（$($lib.name)）：$what 不能用$hint"
+            } elseif ($lib.usable -eq $false) { Warn "$($lib.name) 不能用：$($lib.problem)" }
+            else { Ok "$what 可以用（$($lib.name)）" }
+        }
+    }
+}
+$argListText = @($argList | Where-Object { $_ -ne '--vision' })
 $headers = @{}
 $lanIps = @()
 
@@ -152,11 +187,14 @@ if ($LocalOnly) {
         }
     }
 }
-Ok "設定：context=$Context、parallel=$Parallel、thinking=$(if ($NoThinking) { '關' } else { '開' })、port=$Port"
+Ok "設定：context=$Context、parallel=$Parallel、thinking=$(if ($NoThinking) { '關' } else { '開' })、讀圖=$(if ($Vision) { '開' } else { '關' })、port=$Port"
 
+function Start-Server($list) {
+    $cmdLine = "`"$server`" " + ($list -join ' ')
+    Start-Process -FilePath 'cmd.exe' -WorkingDirectory $TfRoot -ArgumentList "/k title TensorFold $ServeName (port $Port) & $cmdLine" | Out-Null
+}
 Step '在新視窗啟動伺服器'
-$cmdLine = "`"$server`" " + ($argList -join ' ')
-Start-Process -FilePath 'cmd.exe' -WorkingDirectory $TfRoot -ArgumentList "/k title TensorFold $ServeName (port $Port) & $cmdLine" | Out-Null
+Start-Server $argList
 Ok '已開啟伺服器視窗（停止：在那個視窗按 Ctrl+C 或直接關掉）'
 
 Step "等待模型載入（最多 $LoadTimeoutMin 分鐘）"
@@ -172,12 +210,30 @@ while ((Get-Date) -lt $deadline) {
     } catch { }
     $elapsed = [int]((Get-Date) - $started).TotalSeconds
     if ($elapsed -gt 30 -and -not (Get-Process -Name 'tensorfold-native' -ErrorAction SilentlyContinue)) {
+        if ($Vision) {
+            # 加 --vision 起不來：改成只收文字重開，原本的視窗留著讓你看錯誤訊息
+            Warn '加 --vision 時伺服器起不來（錯誤訊息留在第一個伺服器視窗）：改成只收文字重新啟動'
+            $Vision = $false
+            Start-Server $argListText
+            $started = Get-Date
+            $deadline = (Get-Date).AddMinutes($LoadTimeoutMin)
+            continue
+        }
         Fail '伺服器已經結束了，請看伺服器視窗裡的錯誤訊息（如果是 API key 檔案權限的問題，改用 -LocalOnly 先確認伺服器本身沒問題）'
     }
     Write-Host ("  載入中… {0} 秒" -f $elapsed)
 }
 if (-not $ready) { Fail "等了 $LoadTimeoutMin 分鐘還沒好，請看伺服器視窗" }
 Ok ('載入完成，花了 {0} 秒' -f [int]((Get-Date) - $started).TotalSeconds)
+if ($Vision) {
+    try {
+        $mr = Invoke-WebRequest -Uri "$base/v1/models" -Headers $headers -UseBasicParsing -TimeoutSec 5
+        $mj = [Text.Encoding]::UTF8.GetString($mr.RawContentStream.ToArray()) | ConvertFrom-Json
+        $cap = $mj.data[0].capabilities
+        if ($cap -and $cap.vision -eq $true) { Ok '讀圖已開啟（/v1/models 回報 vision=true）' }
+        elseif ($cap) { Warn '有加 --vision，但伺服器回報 vision=false：送圖片會回 HTTP 400，請看伺服器視窗的訊息' }
+    } catch { Warn "沒辦法確認讀圖狀態：$($_.Exception.Message)" }
+}
 
 if (-not $LocalOnly) {
     Step '確認區域網路連得到'

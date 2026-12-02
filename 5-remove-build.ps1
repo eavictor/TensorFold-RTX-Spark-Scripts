@@ -2,10 +2,10 @@
   TensorFold on NVIDIA RTX Spark (Windows on Arm) - 移除
 
   預設（5-remove-build.cmd）：刪除編譯環境，保留執行環境
-    刪除：TensorFold 原始碼（含 .git、.zig-cache、xgrammar、patches）、Zig（含全域快取）、
+    刪除：TensorFold 原始碼（含 .git、.zig-cache、xgrammar、patches、deps 裡的圖片解碼程式庫原始碼）、Zig（含全域快取）、
           CUDA Toolkit（含 Nsight 等開發工具）
     詢問：Visual Studio 2026、Git（其他專案可能也在用，預設保留）
-    保留：zig-out（tensorfold-native.exe、tfgrammar.dll、tf-cuda-test.exe）、logs、模型、NVIDIA 驅動
+    保留：zig-out（tensorfold-native.exe、tfgrammar.dll、turbojpeg.dll、libwebpdecoder.dll、tf-cuda-test.exe）、logs、模型、NVIDIA 驅動
     刪除前會檢查執行檔需要的 DLL：如果有 DLL 只存在 CUDA Toolkit 或 Visual Studio 裡，
     先複製到執行檔旁邊，刪完再確認執行檔還能啟動。
 
@@ -249,7 +249,7 @@ Write-Host ''
 Write-Host '不會動：' -ForegroundColor Green
 Write-Host '  - NVIDIA 驅動（RTX Spark 顯示卡本身要用）'
 if (-not $All) {
-    Write-Host "  - $TfRoot\zig-out（tensorfold-native.exe、tfgrammar.dll、tf-cuda-test.exe）"
+    Write-Host "  - $TfRoot\zig-out（tensorfold-native.exe、tfgrammar.dll、turbojpeg.dll、libwebpdecoder.dll、tf-cuda-test.exe）"
     Write-Host "  - $TfRoot\logs、$TfRoot\lan（API key）、4-run 加的防火牆規則"
     Write-Host "  - 模型 $modelDir"
 }

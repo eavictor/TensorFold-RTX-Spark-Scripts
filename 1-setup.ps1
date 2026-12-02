@@ -5,7 +5,7 @@
     - 開啟系統長路徑（需要系統管理員，會跳出 UAC 確認）
     - 檢查 NVIDIA 驅動（617.21 以上）：沒有或太舊就停止，開下載頁請你手動裝
     - Visual Studio 2026 Community：沒裝就下載官方安裝程式（核對 Microsoft 數位簽章）全新安裝；
-      已經有就只補裝 ARM64 C++ 編譯器
+      已經有就只補裝 ARM64 C++ 編譯器和 CMake（步驟 2 編圖片解碼程式庫要用）
     - 檢查 CUDA Toolkit 13.x：沒有就停止，開下載頁請你手動裝（winget 沒有 arm64 版）
     - Git（winget 預設安裝）＋ 全域設定
     - 查 GitHub 上 TensorFold 最新的發布版本（vX.Y.Z tag），clone 或切換到那一版
@@ -160,10 +160,11 @@ if ($drvV -lt $MinDriver) { Stop-Install "NVIDIA 驅動太舊（目前 $drv）" 
 Ok "$gpu，驅動 $drv"
 
 # 5. Visual Studio 2026 Community + ARM64 C++ 編譯器
-Step 'Visual Studio 2026 Community：ARM64 C++ 編譯器'
+Step 'Visual Studio 2026 Community：ARM64 C++ 編譯器、CMake'
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-function Get-VsArm64 { if (Test-Path $vswhere) { & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath } }
-$VsComponents = @('Microsoft.VisualStudio.Component.VC.Tools.ARM64', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64')
+# CMake（VC.CMake.Project）：步驟 2 用它編讀圖要的 turbojpeg.dll、libwebpdecoder.dll
+$VsComponents = @('Microsoft.VisualStudio.Component.VC.Tools.ARM64', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', 'Microsoft.VisualStudio.Component.VC.CMake.Project')
+function Get-VsArm64 { if (Test-Path $vswhere) { & $vswhere -latest -products * -requires @($VsComponents) -property installationPath } }
 $vs = Get-VsArm64
 if (-not $vs) {
     $inst = $null; if (Test-Path $vswhere) { $inst = & $vswhere -latest -products * -property installationPath }
@@ -174,7 +175,7 @@ if (-not $vs) {
         $vsArgs = @('modify', '--installPath', "`"$inst`"", '--add', $workload)
         foreach ($c in $VsComponents) { $vsArgs += @('--add', $c) }
         $vsArgs += @('--passive', '--norestart')
-        Warn '缺少 ARM64 編譯器，會開啟 Visual Studio Installer 自動補裝（會跳出系統管理員確認）'
+        Warn '缺少 ARM64 編譯器或 CMake，會開啟 Visual Studio Installer 自動補裝（會跳出系統管理員確認）'
         $setup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
         try { Start-Process -FilePath $setup -Verb RunAs -Wait -ArgumentList $vsArgs } catch { }
     } else {
@@ -207,8 +208,8 @@ if (-not $vs) {
 }
 if ($vs) {
     $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
-    if (Test-Path $vcvars) { Ok "ARM64 編譯器已安裝（$vs）" } else { Bad "找不到 $vcvars" }
-} else { Bad 'ARM64 編譯器沒有裝成功：打開 Visual Studio Installer，在「使用 C++ 的桌面開發」勾「MSVC 建置工具，適用於 ARM64/ARM64EC（最新版本）」' }
+    if (Test-Path $vcvars) { Ok "ARM64 編譯器和 CMake 已安裝（$vs）" } else { Bad "找不到 $vcvars" }
+} else { Bad 'ARM64 編譯器或 CMake 沒有裝成功：打開 Visual Studio Installer，在「使用 C++ 的桌面開發」勾「MSVC 建置工具，適用於 ARM64/ARM64EC（最新版本）」和「適用於 Windows 的 C++ CMake 工具」' }
 
 # 6. CUDA Toolkit（只能手動安裝，缺少就停止；要在 Visual Studio 之後裝，VS 整合才會正確）
 Step 'CUDA Toolkit（arm64）'

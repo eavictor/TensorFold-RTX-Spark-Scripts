@@ -5,9 +5,9 @@
 | 順序 | 雙擊 | 做什麼 | 大約時間 |
 |---|---|---|---|
 | 1 | `1-setup.cmd` | 檢查與安裝編譯環境；抓 GitHub 上 TensorFold **最新的發布版本** | 幾分鐘（要補裝 VS 元件會更久） |
-| 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold 和 grammar（畫面會顯示 Zig 的進度列）、跑 GPU 測試；失敗時準備 AI debug | 第一次十幾分鐘以上 |
+| 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold、grammar 和讀圖用的圖片解碼程式庫（畫面會顯示 Zig 的進度列）、跑 GPU 測試；失敗時準備 AI debug | 第一次十幾分鐘以上 |
 | 3 | `3-pull.cmd` | 下載 TensorFold 官方的 Qwen3.8 Flash Next MLX 4-bit + MTP（約 113 GB） | 看網速 |
-| 4 | `4-run.cmd` | 在新視窗啟動伺服器（預設開放給區域網路的其他機器），載入完成後送一個中文問題測試 | 載入約 1 分鐘 |
+| 4 | `4-run.cmd` | 在新視窗啟動伺服器（預設開放給區域網路的其他機器、開啟讀圖），載入完成後送一個中文問題測試 | 載入約 1 分鐘 |
 
 每一步都可以重複執行，已經完成的部分會跳過。前一步出現紅色 `[X]` 就先處理，不要直接跳下一步。
 
@@ -15,7 +15,7 @@
 
 | 雙擊 | 刪除 | 保留 |
 |---|---|---|
-| `5-remove-build.cmd` | 編譯環境：TensorFold 原始碼（含 `.git`、`.zig-cache`、xgrammar）、Zig 和它的快取、CUDA Toolkit（含 Nsight） | `zig-out`（伺服器、`tfgrammar.dll`）、`logs`、模型、NVIDIA 驅動。`4-run.cmd` 照常能用 |
+| `5-remove-build.cmd` | 編譯環境：TensorFold 原始碼（含 `.git`、`.zig-cache`、xgrammar、`deps`）、Zig 和它的快取、CUDA Toolkit（含 Nsight） | `zig-out`（伺服器、`tfgrammar.dll`、`turbojpeg.dll`、`libwebpdecoder.dll`）、`logs`、模型、NVIDIA 驅動。`4-run.cmd` 照常能用 |
 | `6-remove-all.cmd` | 上面全部，加上 `zig-out`、`logs`、整個 TensorFold 資料夾、模型（約 113 GB） | NVIDIA 驅動 |
 
 - **NVIDIA 驅動兩支都不會動**：這套只能在 RTX Spark 上跑，驅動是顯示卡本身要用的。
@@ -29,13 +29,15 @@
 
 | 項目 | 位置 | 怎麼裝 |
 |---|---|---|
-| Visual Studio 2026 Community（ARM64 C++ 編譯器） | VS 預設位置 | 沒裝的話，下載官方安裝程式（核對 Microsoft 數位簽章）自動安裝；已經有的話只補裝 ARM64 元件 |
+| Visual Studio 2026 Community（ARM64 C++ 編譯器、CMake） | VS 預設位置 | 沒裝的話，下載官方安裝程式（核對 Microsoft 數位簽章）自動安裝；已經有的話只補裝 ARM64 元件和 CMake |
 | NVIDIA 驅動（617.21 以上） | NVIDIA 預設位置 | **要手動裝**：沒有或太舊時 `1-setup` 會停止、開下載頁，裝好再重跑 |
 | CUDA Toolkit 13.x（arm64） | NVIDIA 預設位置 | **要手動裝**：winget 沒有 arm64 版。缺少時 `1-setup` 會停止、開下載頁，裝好再重跑 |
 | Git | Git 預設位置 | winget |
 | Zig（版本照原始碼的 `.zig-version`，v1.3.7 是 0.17.0） | winget 預設位置（`%LOCALAPPDATA%\Microsoft\WinGet\Packages`）；winget 沒有該版本時放 `%LOCALAPPDATA%\Programs\zig` | 先用 winget；沒有就從 ziglang.org 下載並核對檢查碼 |
 | TensorFold 原始碼 | `%USERPROFILE%\source\repos\TensorFold` | git clone 最新的發布版本（vX.Y.Z tag）；舊的 `C:\dev\TensorFold` 會自動搬過來 |
 | xgrammar 原始碼 | `%USERPROFILE%\source\repos\TensorFold\xgrammar`（跟官方 `docs/WINDOWS.md` 一樣放在 TensorFold 資料夾裡） | 版本照 `docs/WINDOWS.md` 指定的（v1.3.7 是 v0.2.8） |
+| 圖片解碼程式庫原始碼：libjpeg-turbo 3.1.4.1、libwebp 1.6.0 | `%USERPROFILE%\source\repos\TensorFold\deps` | `2-build` 用 git 抓固定的版本（tag） |
+| `turbojpeg.dll`、`libwebpdecoder.dll`（讀 JPEG、WebP 圖片用） | `%USERPROFILE%\source\repos\TensorFold\zig-out\native\lib`（跟 `tfgrammar.dll` 放一起） | `2-build` 用 CMake + MSVC 編成 ARM64、靜態連結 C runtime；`4-run` 啟動時用 `TENSORFOLD_LIBTURBOJPEG`、`TENSORFOLD_LIBWEBP` 指給伺服器 |
 | 模型 | Hugging Face 預設快取 `%USERPROFILE%\.cache\huggingface\hub` | `tensorfold-native pull` |
 | 紀錄檔 | `%USERPROFILE%\source\repos\TensorFold\logs` | 每次執行都會產生新的檔案 |
 
@@ -77,11 +79,25 @@
 | `-Context` | 131072 | 每個 stream 的 token 上限，最多 262144 |
 | `-Parallel` | 2 | 同時處理幾個請求；131072 × 2 約 8 GiB。要 4 個就搭配 `-Context 65536`（約 10 GiB） |
 | `-NoThinking` | 關 | 加上去就不思考、直接回答 |
+| `-NoVision` | 關 | 讀圖（`--vision`）預設開啟，雙擊就能送圖片；加上去就只收文字。讀圖要 `-Parallel 2` 以上（預設就是 2），版本不支援、或加了 `--vision` 伺服器起不來時，會提醒並自動改成只收文字重開。缺少 JPEG／WebP 解碼程式庫時會列出來。啟動後會檢查 `/v1/models` 回報的 `vision` |
 | `-Port` | 8080 | API 埠號 |
 | `-NoTest` | 關 | 加上去就不送測試問題 |
 | `-LocalOnly` | 關 | 只給這台電腦用（127.0.0.1），不用 API key、不動防火牆 |
 | `-ApiKey` | 無 | 改用自己指定的 API key，例如 `.\4-run.ps1 -ApiKey my-tensorfold-key-2026`。至少 16 個字元，只能用英文字母、數字和 `. _ ~ -`。指定一次就會存起來，之後不用再給，舊的 key 會失效 |
 | `-NewKey` | 關 | 改用隨機產生的 48 字元 API key，舊的 key 會失效 |
+
+### 讀圖
+
+雙擊 `4-run.cmd` 就會開讀圖（`--vision`）。能讀哪些格式要看 `2-build` 有沒有把解碼程式庫編好，`4-run` 啟動時會逐項列出：
+
+| 格式 | 需要 | 來源 |
+|---|---|---|
+| PNG | 不需要另外裝（待實測） | — |
+| JPEG | `turbojpeg.dll`（libjpeg-turbo **3.1.4.1**，TensorFold 只認這一版） | `2-build` 自動編 |
+| WebP | `libwebpdecoder.dll`（libwebp **1.6.0**，TensorFold 只認這一版） | `2-build` 自動編；Windows 上一定要用 `TENSORFOLD_LIBWEBP` 指定，`4-run` 會自動設 |
+| 影片 | `tfvideo.dll`（FFmpeg 9.0.2） | 目前 Windows ARM64 沒有，不支援 |
+
+`2-build` 編解碼程式庫失敗只會出現黃色警告，伺服器照常能用，只是那種格式的圖片會被拒絕。紀錄檔在 `logs\libjpeg-turbo-<時間>.log`、`logs\libwebp-<時間>.log`。
 
 ### 讓其他機器連進來（預設）
 
