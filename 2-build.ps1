@@ -228,13 +228,10 @@ if (-not $nvcc) { Fail '找不到 nvcc，請先安裝 CUDA Toolkit（arm64）' }
 $nv = (& $nvcc --version 2>&1 | Out-String)
 if ($nv -match 'release (\d+\.\d+)') { Ok "CUDA $($Matches[1])：$nvcc" } else { Ok $nvcc }
 
-# 4. 原始碼版本
-Step '確認原始碼版本'
+# 4. 原始碼版本：步驟 1 已經確認過，這裡不再檢查，只讀出 tag 來選修正檔
 Push-Location $TfRoot
 $TfTag = (& git describe --tags --exact-match HEAD 2>$null)
-if (-not $TfTag) { Pop-Location; Fail "$TfRoot 不在任何發布版本（tag）上，請先跑步驟 1" }
-$TfVer = $TfTag.TrimStart('v')
-Ok "$TfRoot（$TfTag）"
+$TfVer = "$TfTag".TrimStart('v')
 
 # 5. Patch：只套用這個版本專用的修正檔
 $PatchName = "tensorfold-$TfVer-windows-arm64.patch"

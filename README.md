@@ -4,7 +4,7 @@
 
 | 順序 | 雙擊 | 做什麼 | 大約時間 |
 |---|---|---|---|
-| 1 | `1-setup.cmd` | 檢查與安裝編譯環境；抓 GitHub 上 TensorFold **最新的發布版本** | 幾分鐘（要補裝 VS 元件會更久） |
+| 1 | `1-setup.cmd` | 檢查與安裝編譯環境；抓 TensorFold **固定的 v1.3.7 發布版本** | 幾分鐘（要補裝 VS 元件會更久） |
 | 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold、grammar 和讀圖用的圖片解碼程式庫（畫面會顯示 Zig 的進度列）、跑 GPU 測試；失敗時準備 AI debug | 第一次十幾分鐘以上 |
 | 3 | `3-pull.cmd` | 下載 TensorFold 官方的 Qwen3.8 Flash Next MLX 4-bit + MTP（約 113 GB） | 看網速 |
 | 4 | `4-run.cmd` | 在新視窗啟動伺服器（預設開放給區域網路的其他機器、開啟讀圖），等模型載入完成（預設不送測試問題，要測試加 `-Test`） | 載入約 1 分鐘 |
@@ -34,7 +34,7 @@
 | CUDA Toolkit 13.x（arm64） | NVIDIA 預設位置 | **要手動裝**：winget 沒有 arm64 版。缺少時 `1-setup` 會停止、開下載頁，裝好再重跑 |
 | Git | Git 預設位置 | winget |
 | Zig（版本照原始碼的 `.zig-version`，v1.3.7 是 0.17.0） | winget 預設位置（`%LOCALAPPDATA%\Microsoft\WinGet\Packages`）；winget 沒有該版本時放 `%LOCALAPPDATA%\Programs\zig` | 先用 winget；沒有就從 ziglang.org 下載並核對檢查碼 |
-| TensorFold 原始碼 | `%USERPROFILE%\source\repos\TensorFold` | git clone 最新的發布版本（vX.Y.Z tag）；舊的 `C:\dev\TensorFold` 會自動搬過來 |
+| TensorFold 原始碼 | `%USERPROFILE%\source\repos\TensorFold` | git clone 固定的 v1.3.7 發布版本（tag）；舊的 `C:\dev\TensorFold` 會自動搬過來 |
 | xgrammar 原始碼 | `%USERPROFILE%\source\repos\TensorFold\xgrammar`（跟官方 `docs/WINDOWS.md` 一樣放在 TensorFold 資料夾裡） | 版本照 `docs/WINDOWS.md` 指定的（v1.3.7 是 v0.2.8） |
 | 圖片解碼程式庫原始碼：libjpeg-turbo 3.1.4.1、libwebp 1.6.0 | `%USERPROFILE%\source\repos\TensorFold\deps` | `2-build` 用 git 抓固定的版本（tag） |
 | `turbojpeg.dll`、`libwebpdecoder.dll`（讀 JPEG、WebP 圖片用） | `%USERPROFILE%\source\repos\TensorFold\zig-out\native\lib`（跟 `tfgrammar.dll` 放一起） | `2-build` 用 CMake + MSVC 編成 ARM64、靜態連結 C runtime；`4-run` 啟動時用 `TENSORFOLD_LIBTURBOJPEG`、`TENSORFOLD_LIBWEBP` 指給伺服器 |
@@ -45,7 +45,7 @@
 
 ## 版本更新與修正檔
 
-`1-setup` 每次執行都會查 GitHub 上 TensorFold 最新的 `vX.Y.Z` tag，有新版就切換過去（舊版修正改過的檔案會先還原）。Zig 和 xgrammar 的版本也會跟著新版的要求走。
+`1-setup` 固定用 TensorFold `v1.3.7`，不會自動抓 GitHub 上的最新版。要換版本，改 `1-setup.ps1` 開頭設定區的 `$TfTag`（例如 `'v1.3.8'`）再重跑，會切換過去（舊版修正改過的檔案會先還原）。Zig 和 xgrammar 的版本也會跟著那一版的要求走。
 
 修正檔用版本命名：`tensorfold-<版本>-windows-arm64.patch`，要放在這些 script 旁邊。`2-build` 只會套用**跟目前原始碼版本完全一樣**的修正檔：
 
