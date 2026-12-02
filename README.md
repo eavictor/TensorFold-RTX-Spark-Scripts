@@ -2,10 +2,12 @@
 
 這個資料夾可以放在任何地方，script 都能執行。**雙擊 `.cmd` 就會跑對應的 script**，跑完會停住讓你看結果。
 
+> ⚠️ **Windows on Arm 不支援多台機器一起跑一個模型。** TensorFold 的多機分散執行（`tf-muse`，靠 socket、pthread、RDMA 在機器之間傳資料）只能在 Linux 上用，修正檔會讓它在 Windows 上**跳過不編譯**。單台 RTX Spark 跑模型不受影響。
+
 | 順序 | 雙擊 | 做什麼 | 大約時間 |
 |---|---|---|---|
 | 1 | `1-setup.cmd` | 檢查與安裝編譯環境；抓 TensorFold **固定的 v1.3.8 發布版本** | 幾分鐘（要補裝 VS 元件會更久） |
-| 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold、grammar 和讀圖用的圖片解碼程式庫（畫面會顯示 Zig 的進度列）、跑 GPU 測試；失敗時準備 AI debug | 第一次十幾分鐘以上 |
+| 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold、grammar、讀圖用的圖片解碼程式庫和讀影片用的 `tfvideo.dll`（畫面會顯示 Zig 的進度列）、跑 GPU 測試；失敗時準備 AI debug | 第一次十幾分鐘以上 |
 | 3 | `3-pull.cmd` | 下載 TensorFold 官方的 Qwen3.8 Flash Next MLX 4-bit + MTP（約 113 GB） | 看網速 |
 | 4 | `4-run.cmd` | 在新視窗啟動伺服器（預設開放給區域網路的其他機器、開啟讀圖），等模型載入完成（預設不送測試問題，要測試加 `-Test`） | 載入約 1 分鐘 |
 
@@ -15,7 +17,7 @@
 
 | 雙擊 | 刪除 | 保留 |
 |---|---|---|
-| `5-remove-build.cmd` | 編譯環境：TensorFold 原始碼（含 `.git`、`.zig-cache`、xgrammar、`deps`）、Zig 和它的快取、CUDA Toolkit（含 Nsight） | `zig-out`（伺服器、`tfgrammar.dll`、`turbojpeg.dll`、`libwebpdecoder.dll`）、`logs`、模型、NVIDIA 驅動。`4-run.cmd` 照常能用 |
+| `5-remove-build.cmd` | 編譯環境：TensorFold 原始碼（含 `.git`、`.zig-cache`、xgrammar、`deps`）、Zig 和它的快取、CUDA Toolkit（含 Nsight） | `zig-out`（伺服器、`tfgrammar.dll`、`turbojpeg.dll`、`libwebpdecoder.dll`、`tfvideo.dll` 和它用的 FFmpeg DLL）、`logs`、模型、NVIDIA 驅動。`4-run.cmd` 照常能用 |
 | `6-remove-all.cmd` | 上面全部，加上 `zig-out`、`logs`、整個 TensorFold 資料夾、模型（約 113 GB） | NVIDIA 驅動 |
 
 - **NVIDIA 驅動兩支都不會動**：這套只能在 RTX Spark 上跑，驅動是顯示卡本身要用的。
@@ -58,13 +60,15 @@
 
 修正檔做好之後，重跑 `2-build.cmd` 驗證：編譯成功，而且 GPU 測試 `glue` 全部 byte-equal 才算數。
 
-### 目前的修正檔：`tensorfold-1.3.7-windows-arm64.patch`
+### 目前的修正檔：`tensorfold-1.3.8-windows-arm64.patch`
 
 | 檔案 | 問題 | 修正 |
 |---|---|---|
-| `zig/kernels/cuda/fn_int4.cu` | 顯式實例化少寫 `__restrict__`，MSVC 規則下型別對不上，出現 21 個 `no instance … matches` | 3 個巨集的指標參數補上 `__restrict__`，跟 kernel 宣告一致 |
 | `zig/tests/qwen3_asr_cuda.zig` | 計時函式直接呼叫 Linux 的 `clock_gettime` | 改用 TensorFold 自己的跨平台介面 |
 | `zig/build/muse.zig` | `tf-muse`（多機分散執行的輔助程式）用到 Linux 才有的功能 | 在 Windows 上不編譯 |
+| `zig/build/video.zig` | `tfvideo.dll` 只能靜態連結 FFmpeg，還會連結 Unix 的 `m` 程式庫 | Windows 上改連 FFmpeg 共用 DLL 版的 import library（`lib\*.dll.a`），不連 `m` |
+
+v1.3.7 修正檔裡 `zig/kernels/cuda/fn_int4.cu` 的 `__restrict__` 問題，v1.3.8 上游已經修好，不用再改。
 
 ## 4-run 的參數
 
@@ -95,9 +99,9 @@
 | PNG | 不需要另外裝（待實測） | — |
 | JPEG | `turbojpeg.dll`（libjpeg-turbo **3.1.4.1**，TensorFold 只認這一版） | `2-build` 自動編 |
 | WebP | `libwebpdecoder.dll`（libwebp **1.6.0**，TensorFold 只認這一版） | `2-build` 自動編；Windows 上一定要用 `TENSORFOLD_LIBWEBP` 指定，`4-run` 會自動設 |
-| 影片 | `tfvideo.dll`（FFmpeg 9.0.2） | 目前 Windows ARM64 沒有，不支援 |
+| 影片 | `tfvideo.dll`，加上 FFmpeg 的 `avcodec`、`avformat`、`avutil`、`swscale` DLL | `2-build` 每次都清掉舊的、重新下載 BtbN 編好的 FFmpeg（Windows ARM64、LGPL、共用 DLL 版）再編 `tfvideo.dll`。版本照 TensorFold 的要求（`zig\build\video.zig` 的 `pinned`，v1.3.8 是 9.0.2）：從 BtbN 現有的分支挑不比要求舊、而且最接近的那個。FFmpeg DLL 放在伺服器執行檔旁邊（`zig-out\native\bin`） |
 
-`2-build` 編解碼程式庫失敗只會出現黃色警告，伺服器照常能用，只是那種格式的圖片會被拒絕。紀錄檔在 `logs\libjpeg-turbo-<時間>.log`、`logs\libwebp-<時間>.log`。
+`2-build` 編解碼程式庫失敗只會出現黃色警告，伺服器照常能用，只是那種格式的圖片會被拒絕。`tfvideo.dll` 也一樣，失敗只是不能送影片。紀錄檔在 `logs\libjpeg-turbo-<時間>.log`、`logs\libwebp-<時間>.log`、`logs\tfvideo-<時間>.log`。
 
 ### 讓其他機器連進來（預設）
 
@@ -149,8 +153,24 @@ $Sm = '121'    # 改成那張 GPU 的 compute capability，去掉小數點
 - 機器上插了不只一張 GPU 的話，填要跑模型的那一張。
 - 其他地方不用改：`1-setup` 的驅動版本只檢查下限，新驅動一定會通過；畫面上寫「RTX Spark」和 N1X 的地方只是說明文字。
 
+## 防毒軟體可能會擋 `2-build`
+
+`2-build` 編讀影片用的 `tfvideo.dll` 時，會用 PowerShell 從 GitHub 下載 FFmpeg 的 zip、解壓出 DLL，再把 DLL 複製到伺服器執行檔旁邊（`zig-out\native\bin`）。這種「從網路抓 DLL 放到執行檔旁邊」的行為，跟惡意程式常用的 DLL side-loading 很像，所以看行為判斷的防毒軟體可能會擋下來。
+
+實際遇過：**卡巴斯基（Kaspersky）的 System Watcher（系統監控）** 跳出「應用程式出現惡意軟體特有的可疑行為」的警告，檢測名稱 `PDM:Trojan.Win32.Generic`，指向 `2-build.cmd`。`PDM` 是行為偵測、`Generic` 是沒有對上任何已知病毒，屬於誤判。
+
+| 處理 | 做法 |
+|---|---|
+| 1. 先處理跳出來的視窗 | 選「不重新開機直接清除」（不要選要重新開機的那個）。`2-build.cmd` 如果被隔離，加完例外後從隔離區還原，或在這個資料夾跑 `git checkout -- 2-build.cmd` |
+| 2. 加例外 | 把這兩個資料夾加進卡巴斯基的除外清單，套用範圍要包含 System Watcher（系統監控），或直接選全部元件：<br>• 這些 script 所在的資料夾（例如 `%USERPROFILE%\PycharmProjects`）<br>• `%USERPROFILE%\source\repos\TensorFold`（實際下載、解壓、複製 DLL 的地方） |
+| 3. 重跑 | 雙擊 `2-build.cmd` |
+
+- 加例外是放寬防毒設定：被排除的資料夾裡，所有程式都不會再被行為偵測檢查，要自己判斷。
+- 不想加例外的話，被擋的只有讀影片（`tfvideo.dll`）這一段，伺服器和讀圖照常能用。
+
 ## 注意
 
 - 模型是 TensorFold 官方的 `TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP`，這是它在 NVIDIA GPU 上主要驗證的 Flash Next 版本（官方在 GB10 上驗證；RTX Spark 跟 GB10 同為 sm_121）。「MLX 4-bit」只是權重格式，執行的是 TensorFold 自己的 CUDA kernel。
 - 跑模型時要插電，電源模式切到效能模式，不然 GPU 會降頻。
 - 一次只能跑一個模型。要換模型，先關掉伺服器視窗。
+- 防毒軟體（例如卡巴斯基）可能會把 `2-build` 當成可疑程式，見上面「防毒軟體可能會擋 `2-build`」。

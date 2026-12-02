@@ -16,6 +16,10 @@
       原始碼放在 TensorFold\deps，用 CMake + MSVC 編成 ARM64、靜態連結 C runtime
       （不依賴 Visual Studio 的 DLL，5-remove-build 之後照常能用）。已經編好的會跳過。
       編不起來只會警告：伺服器照常能用，只是那種格式的圖片會被拒絕。
+    - 讀影片用的 tfvideo.dll：下載 BtbN 編好的 FFmpeg（Windows ARM64、LGPL、共用 DLL 版）到 TensorFold\deps\ffmpeg，
+      版本照 TensorFold 要求的（zig\build\video.zig），可以比要求的新，不能比它舊，
+      用 zig build video 編出 tfvideo.dll，再把它用到的 FFmpeg DLL 複製到伺服器旁邊。每次都清掉舊的、重新下載最新版。
+      失敗只會警告：伺服器照常能用，只是不能送影片。
     - 跑 GPU 測試：tf-cuda-test info / smoke / glue
 
   參數：
@@ -42,6 +46,9 @@ $JpegRepo   = 'https://github.com/libjpeg-turbo/libjpeg-turbo.git'
 $JpegTag    = '3.1.4.1'
 $WebpRepo   = 'https://github.com/webmproject/libwebp.git'
 $WebpTag    = 'v1.6.0'
+# 讀影片用的 FFmpeg：BtbN 編好的 Windows ARM64 共用 DLL 版（LGPL）
+# 版本照 TensorFold 的要求（zig\build\video.zig 的 pinned），從 BtbN 現有的分支挑「不比要求舊、而且最接近」的那個
+$FFmpegApi  = 'https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest'
 # --------------------------------------
 
 function Step([string]$m) { Write-Host ''; Write-Host "==> $m" -ForegroundColor Cyan }
@@ -357,19 +364,111 @@ function Build-DecoderDll([string]$Name, [string]$Repo, [string]$Tag, [string[]]
 }
 Build-DecoderDll 'libjpeg-turbo' $JpegRepo $JpegTag @('-DENABLE_STATIC=OFF', '-DENABLE_SHARED=ON', '-DWITH_TURBOJPEG=ON', '-DWITH_JAVA=OFF', '-DWITH_TOOLS=OFF', '-DWITH_TESTS=OFF', '-DWITH_CRT_DLL=OFF') 'turbojpeg.dll' 'turbojpeg.dll'
 Build-DecoderDll 'libwebp' $WebpRepo $WebpTag @('-DBUILD_SHARED_LIBS=ON', '-DWEBP_BUILD_ANIM_UTILS=OFF', '-DWEBP_BUILD_CWEBP=OFF', '-DWEBP_BUILD_DWEBP=OFF', '-DWEBP_BUILD_GIF2WEBP=OFF', '-DWEBP_BUILD_IMG2WEBP=OFF', '-DWEBP_BUILD_VWEBP=OFF', '-DWEBP_BUILD_WEBPINFO=OFF', '-DWEBP_BUILD_WEBPMUX=OFF', '-DWEBP_BUILD_EXTRAS=OFF', '-DWEBP_BUILD_LIBWEBPMUX=OFF') '*webpdecoder*.dll' 'libwebpdecoder.dll'
-# 讓伺服器自己確認認不認得這兩個 DLL（版本不對會寫 usable=false）
+
+# 9. 讀影片（--vision）用的 tfvideo.dll
+# FFmpeg 用 BtbN 編好的 Windows ARM64 共用 DLL 版；TensorFold 原本只支援靜態連結，修正檔讓 Windows 改連 import library
+function Build-TfVideo {
+    Step 'tfvideo.dll（讀影片用，FFmpeg 用 BtbN 編好的 Windows ARM64 版）'
+    # TensorFold 要求的 FFmpeg 版本
+    $m = Select-String -Path (Join-Path $TfRoot 'zig\build\video.zig') -Pattern 'pub const pinned = "([0-9]+\.[0-9]+(\.[0-9]+)?)"' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $m) { $m = Select-String -Path (Join-Path $TfRoot 'tools\zig\build_ffmpeg.sh') -Pattern '^version=([0-9]+\.[0-9]+(\.[0-9]+)?)' -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if (-not $m) { Warn '讀不到 TensorFold 要求的 FFmpeg 版本（zig\build\video.zig、tools\zig\build_ffmpeg.sh）。跳過 tfvideo.dll'; return }
+    $ffNeed = [version]$m.Matches[0].Groups[1].Value
+    $ffNeedBranch = [version]('{0}.{1}' -f $ffNeed.Major, $ffNeed.Minor)
+    Ok "TensorFold $TfTag 要求 FFmpeg $ffNeed（可以更新，不能更舊）"
+    # BtbN 現有的 Windows ARM64 LGPL 共用 DLL 版：挑分支版本 >= 要求、而且最接近的（不用 master）
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    try { $rel = Invoke-RestMethod -Uri $FFmpegApi -Headers @{ 'User-Agent' = 'TensorFold-RTX-Spark-Scripts' } }
+    catch { Warn "查不到 BtbN 的 FFmpeg 清單（網路？）：$($_.Exception.Message)。跳過 tfvideo.dll"; return }
+    $cands = @($rel.assets | ForEach-Object {
+        if ($_.name -match '^ffmpeg-n(\d+)\.(\d+)-latest-winarm64-lgpl-shared-[0-9.]+\.zip$') {
+            [pscustomobject]@{ Ver = [version]('{0}.{1}' -f $Matches[1], $Matches[2]); Url = $_.browser_download_url }
+        }
+    })
+    $pick = $cands | Where-Object { $_.Ver -ge $ffNeedBranch } | Sort-Object Ver | Select-Object -First 1
+    if (-not $pick) {
+        Warn "BtbN 沒有 FFmpeg $ffNeedBranch 以上的 Windows ARM64 版（現有：$((@($cands | ForEach-Object { $_.Ver.ToString() }) -join '、'))）。跳過 tfvideo.dll"; return
+    }
+    $FFmpegUrl = $pick.Url
+    Ok "選用 BtbN 的 FFmpeg $($pick.Ver) 分支"
+    $ff = Join-Path $DepsDir 'ffmpeg'
+    $out = Join-Path $LibDir 'tfvideo.dll'
+    $binDir = Join-Path $TfRoot 'zig-out\native\bin'
+    # 每次編譯都清掉舊的 FFmpeg，重新下載 BtbN 這個分支最新的版本
+    $zip = Join-Path $DepsDir 'ffmpeg-winarm64.zip'
+    $tmp = Join-Path $DepsDir 'ffmpeg-extract'
+    Remove-Item -Recurse -Force $ff, $tmp, $zip -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $DepsDir | Out-Null
+    Write-Host "  下載 $FFmpegUrl"
+    try { Invoke-WebRequest -Uri $FFmpegUrl -OutFile $zip -UseBasicParsing }
+    catch { Warn "下載 FFmpeg 失敗（網路？）：$($_.Exception.Message)。跳過 tfvideo.dll"; return }
+    try { Expand-Archive -Path $zip -DestinationPath $tmp -Force }
+    catch { Remove-Item -Recurse -Force $tmp, $zip -ErrorAction SilentlyContinue; Warn "解壓縮 FFmpeg 失敗：$($_.Exception.Message)。跳過 tfvideo.dll"; return }
+    $inner = Get-ChildItem $tmp -Directory | Select-Object -First 1
+    if (-not $inner -or -not (Test-Path (Join-Path $inner.FullName 'lib\libavcodec.dll.a'))) {
+        Remove-Item -Recurse -Force $tmp, $zip -ErrorAction SilentlyContinue
+        Warn '下載的 FFmpeg 裡找不到 lib\libavcodec.dll.a（BtbN 改了打包方式？）。跳過 tfvideo.dll'; return
+    }
+    Move-Item $inner.FullName $ff
+    Remove-Item -Recurse -Force $tmp, $zip -ErrorAction SilentlyContinue
+    $ffVer = '?'
+    $m = Select-String -Path (Join-Path $ff 'include\libavutil\ffversion.h') -Pattern 'FFMPEG_VERSION\s+"([^"]+)"' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($m) { $ffVer = $m.Matches[0].Groups[1].Value }
+    Ok "FFmpeg $ffVer：$ff"
+    if ($ffVer -match '^n?(\d+)\.(\d+)(?:\.(\d+))?') {
+        $patchNo = if ($Matches[3]) { $Matches[3] } else { '0' }
+        $ffGot = [version]('{0}.{1}.{2}' -f $Matches[1], $Matches[2], $patchNo)
+        $need3 = [version]('{0}.{1}.{2}' -f $ffNeed.Major, $ffNeed.Minor, [Math]::Max(0, $ffNeed.Build))
+        if ($ffGot -lt $need3) { Warn "下載的 FFmpeg 是 $ffVer，比 TensorFold 要求的 $ffNeed 舊，可能編不過或讀錯影片" }
+        elseif ($ffGot.Major -ne $ffNeed.Major) { Warn "下載的 FFmpeg 是 $ffVer，主版本比 TensorFold 要求的 $ffNeed 新，API 可能有變，編不過的話要做修正" }
+    } else { Warn "看不出下載的 FFmpeg 版本（$ffVer）" }
+    $log = Join-Path $LogDir "tfvideo-$stamp.log"
+    Push-Location $TfRoot
+    $c = Invoke-Logged $zig @('build', 'video', "-Dffmpeg=$ff") $log
+    Pop-Location
+    if ($c -ne 0 -or -not (Test-Path $out)) { Warn "tfvideo.dll 編譯失敗（紀錄：$log）。伺服器照常能用，只是不能送影片"; return }
+    $arch = Get-PeArch $out
+    if ($arch -ne 'ARM64') { Warn "tfvideo.dll 編成了 $arch，不是 ARM64"; return }
+    # tfvideo.dll 用到的 FFmpeg DLL（含它們再用到的）放到伺服器執行檔旁邊：Windows 只會在執行檔的資料夾找相依的 DLL
+    $ffBin = Join-Path $ff 'bin'
+    $copied = @{}
+    $queue = New-Object System.Collections.Generic.Queue[string]
+    $queue.Enqueue($out)
+    while ($queue.Count -gt 0) {
+        $f = $queue.Dequeue()
+        foreach ($d in @(& dumpbin /nologo /dependents $f 2>$null | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() })) {
+            $src = Join-Path $ffBin $d
+            if ((Test-Path $src) -and -not $copied.ContainsKey($d)) {
+                try { Copy-Item $src (Join-Path $binDir $d) -Force -ErrorAction Stop }
+                catch { Warn "沒辦法覆蓋 $d（伺服器還開著？先關掉伺服器視窗再重跑）：$($_.Exception.Message)" }
+                $copied[$d] = $true
+                $queue.Enqueue($src)
+            }
+        }
+    }
+    if ($copied.Count -eq 0) {
+        # dumpbin 讀不到相依清單：直接複製 FFmpeg 全部的 DLL
+        Get-ChildItem $ffBin -Filter '*.dll' | ForEach-Object { Copy-Item $_.FullName (Join-Path $binDir $_.Name) -Force; $copied[$_.Name] = $true }
+    }
+    [IO.File]::WriteAllText("$out.version", $ffVer, (New-Object Text.UTF8Encoding($false)))
+    Ok "$out（ARM64）"
+    Ok "FFmpeg DLL 已放到 $binDir：$(@($copied.Keys | Sort-Object) -join '、')"
+}
+Build-TfVideo
+
+# 讓伺服器自己確認認不認得這些 DLL（版本不對會寫 usable=false）
 $env:TENSORFOLD_LIBTURBOJPEG = Join-Path $LibDir 'turbojpeg.dll'
 $env:TENSORFOLD_LIBWEBP = Join-Path $LibDir 'libwebpdecoder.dll'
 try {
     $caps = (& $server capabilities --json 2>$null | Out-String) | ConvertFrom-Json
-    foreach ($lib in @($caps.optional_libraries | Where-Object { $_.name -in @('libjpeg-turbo', 'libwebp') })) {
+    foreach ($lib in @($caps.optional_libraries | Where-Object { $_.name -in @('libjpeg-turbo', 'libwebp', 'TensorFold video') })) {
         if ($lib.found -and $lib.usable -ne $false) { Ok "伺服器認得 $($lib.name)（$($lib.feature)）" }
         elseif ($lib.found) { Warn "伺服器找到 $($lib.name) 但不能用：$($lib.problem)" }
         else { Warn "伺服器找不到 $($lib.name)：$($lib.feature -replace '\s*\(--vision\)', '') 不能用" }
     }
 } catch { Warn "沒辦法用 capabilities --json 確認解碼程式庫：$($_.Exception.Message)" }
 
-# 9. GPU 測試
+# 10. GPU 測試
 if (-not $SkipTests) {
     Step 'GPU 測試（smoke 裡有兩行 error 是故意測拒絕行為，最後是 PASS 就正常）'
     $testLog = Join-Path $LogDir "gpu-test-$stamp.log"

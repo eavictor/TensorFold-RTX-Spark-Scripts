@@ -112,7 +112,7 @@ if ($Vision) {
         foreach ($lib in @($caps.optional_libraries | Where-Object { $_.feature -match '--vision' -and $_.feature -notmatch 'PDF' })) {
             $what = $lib.feature -replace '\s*\(--vision\)', ''
             if (-not $lib.found) {
-                $hint = if ($lib.name -in @('libjpeg-turbo', 'libwebp')) { '，重跑 2-build.cmd 會編出來' } else { '' }
+                $hint = if ($lib.name -in @('libjpeg-turbo', 'libwebp', 'TensorFold video')) { '，重跑 2-build.cmd 會編出來' } else { '' }
                 Warn "缺少 $($lib.soname)（$($lib.name)）：$what 不能用$hint"
             } elseif ($lib.usable -eq $false) { Warn "$($lib.name) 不能用：$($lib.problem)" }
             else { Ok "$what 可以用（$($lib.name)）" }
