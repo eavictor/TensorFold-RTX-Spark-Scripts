@@ -3,7 +3,7 @@
 
   模型：TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP（步驟 3 下載的版本）
   伺服器會在「另一個視窗」執行，關掉那個視窗或按 Ctrl+C 就會停止。
-  這個 script 會等伺服器載入完成，再送一個中文問題測試。
+  這個 script 會等伺服器載入完成；預設不送測試問題（會佔 KV cache），要測試加 -Test。
 
   預設讓同一個區域網路的其他機器也能連（--host 0.0.0.0）：
     - 第一次會產生 API key（存在 TensorFold\lan\api-key.txt，只有你的帳號能讀），
@@ -19,7 +19,7 @@
     -NoThinking        關掉思考，直接回答（比較快）
     -NoVision          關掉讀圖（預設會開 --vision，client 可以在訊息裡送圖片）
     -Port 8080         API 埠號
-    -NoTest            不送測試問題
+    -Test              載入完成後送一個中文問題測試（預設不送）
     -LocalOnly         只給這台電腦自己用（127.0.0.1，不用 key，不動防火牆）
     -NewKey            重新產生隨機的 API key（舊的 key 會失效）
     -ApiKey 你的key    指定 API key（至少 16 個字元，只能用英文字母、數字和 . _ ~ -），
@@ -34,7 +34,7 @@ param(
     [switch]$NoThinking,
     [switch]$NoVision,
     [int]$Port = 8080,
-    [switch]$NoTest,
+    [switch]$Test,
     [switch]$LocalOnly,
     [switch]$NewKey,
     [string]$ApiKey
@@ -255,7 +255,7 @@ if (-not $LocalOnly) {
     } catch { Ok '沒帶 key 會被拒絕（API key 有生效）' }
 }
 
-if (-not $NoTest) {
+if ($Test) {
     Step '送一個測試問題'
     $body = @{ model = $ServeName; messages = @(@{ role = 'user'; content = '用一句話介紹你自己' }); max_tokens = 2000 } | ConvertTo-Json -Depth 5
     try {
