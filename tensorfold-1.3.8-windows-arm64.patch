@@ -1,0 +1,32 @@
+diff --git a/zig/build/muse.zig b/zig/build/muse.zig
+index 82446e5..d0ec2b9 100644
+--- a/zig/build/muse.zig
++++ b/zig/build/muse.zig
+@@ -19,6 +19,11 @@ pub fn moduleOver(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std
+ 
+ /// tf-muse: rank 1 behind the server (`follow`) and the family's device checks; installed, and its own step.
+ pub fn tool(b: *std.Build, m: *std.Build.Module, strip: ?bool) void {
++    // rank 1 rides the TP fabric (sockets, pthreads, verbs), which the Windows build does not have
++    if (m.resolved_target.?.result.os.tag == .windows) {
++        b.step("tf-muse", "Muse Spark's rank 1 (follow) and device checks").dependOn(&b.addFail("tf-muse: the TP fabric is Linux-only; not built on Windows").step);
++        return;
++    }
+     const root = b.createModule(.{ .root_source_file = b.path("zig/src/families/muse_spark/m1_main.zig"), .target = m.resolved_target, .optimize = m.optimize, .link_libc = true, .strip = strip });
+     for ([_][]const u8{ "cuda", "core", "tp", "tp_kernel" }) |name| root.addImport(name, m.import_table.get(name).?);
+     root.addImport("muse_spark", m);
+diff --git a/zig/tests/qwen3_asr_cuda.zig b/zig/tests/qwen3_asr_cuda.zig
+index 8dd26ab..ceee4ed 100644
+--- a/zig/tests/qwen3_asr_cuda.zig
++++ b/zig/tests/qwen3_asr_cuda.zig
+@@ -10,8 +10,9 @@ const usage = "usage: tf-qwen3-asr MODEL_DIR CLIP.wav [--case DIR [--ids-only] [
+ const eos = [_]u32{ 151645, 151643 };
+ 
+ fn seconds() f64 {
+-    var ts: std.c.timespec = undefined;
+-    _ = std.c.clock_gettime(std.c.CLOCK.MONOTONIC, &ts);
++    const c = @import("sys").c; // std.c on Linux, the Win32 shim on Windows
++    var ts: c.timespec = undefined;
++    _ = c.clock_gettime(c.CLOCK.MONOTONIC, &ts);
+     return @as(f64, @floatFromInt(ts.sec)) + @as(f64, @floatFromInt(ts.nsec)) * 1e-9;
+ }
+ 
