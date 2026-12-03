@@ -67,6 +67,7 @@
 | `zig/tests/qwen3_asr_cuda.zig` | 計時函式直接呼叫 Linux 的 `clock_gettime` | 改用 TensorFold 自己的跨平台介面 |
 | `zig/build/muse.zig` | `tf-muse`（多機分散執行的輔助程式）用到 Linux 才有的功能 | 在 Windows 上不編譯 |
 | `zig/build/video.zig` | `tfvideo.dll` 只能靜態連結 FFmpeg，還會連結 Unix 的 `m` 程式庫 | Windows 上改連 FFmpeg 共用 DLL 版的 import library（`lib\*.dll.a`），不連 `m` |
+| `zig/src/core/tfvideo.zig` | Windows 上只用檔名載入 `tfvideo.dll`，但它裝在 `zig-out\native\lib`，不在執行檔旁邊也不在 PATH，所以伺服器啟動時載入失敗、把影片關掉（`/v1/models` 沒有 `video`，送影片回 HTTP 400）；`capabilities --json` 會去 `lib` 找，所以顯示找得到 | Windows 上先找執行檔的 `..\lib\tfvideo.dll`，再找執行檔旁邊，最後才只用檔名（和 capabilities 的找法一樣） |
 
 v1.3.7 修正檔裡 `zig/kernels/cuda/fn_int4.cu` 的 `__restrict__` 問題，v1.3.8 上游已經修好，不用再改。
 
@@ -100,6 +101,8 @@ v1.3.7 修正檔裡 `zig/kernels/cuda/fn_int4.cu` 的 `__restrict__` 問題，v1
 | JPEG | `turbojpeg.dll`（libjpeg-turbo **3.1.4.1**，TensorFold 只認這一版） | `2-build` 自動編 |
 | WebP | `libwebpdecoder.dll`（libwebp **1.6.0**，TensorFold 只認這一版） | `2-build` 自動編；Windows 上一定要用 `TENSORFOLD_LIBWEBP` 指定，`4-run` 會自動設 |
 | 影片 | `tfvideo.dll`，加上 FFmpeg 的 `avcodec`、`avformat`、`avutil`、`swscale` DLL | `2-build` 每次都清掉舊的、重新下載 BtbN 編好的 FFmpeg（Windows ARM64、LGPL、共用 DLL 版）再編 `tfvideo.dll`。版本照 TensorFold 的要求（`zig\build\video.zig` 的 `pinned`，v1.3.8 是 9.0.2）：從 BtbN 現有的分支挑不比要求舊、而且最接近的那個。FFmpeg DLL 放在伺服器執行檔旁邊（`zig-out\native\bin`） |
+
+> ⚠️ **Qwen3.8 Flash Next 在這套（原生伺服器 + CUDA）上目前不能看影片**，`tfvideo.dll` 編好了也一樣：v1.3.8 原生伺服器的 Flash Next CUDA 讀圖程式（`zig\src\families\flashnext\cuda_images.zig`）只做了圖片，沒有影片的部分，所以 `/v1/models` 的 `input_types` 只有 `text`、`image`，送 `video_url` 會回 HTTP 400。TensorFold 文件裡「Flash Next 在 CUDA 上能讀影片」指的是 Python 版伺服器（用 PyAV 每秒截 2 張畫面，每 2 張一組，用影片 token 和時間戳送進模型）。原生伺服器上能讀影片的是 GLM-5.3-Flash，以及 Mac（Metal）上的 Flash Next。要給模型看影片，就由程式自己截幾張畫面當圖片送。
 
 `2-build` 編解碼程式庫失敗只會出現黃色警告，伺服器照常能用，只是那種格式的圖片會被拒絕。`tfvideo.dll` 也一樣，失敗只是不能送影片。紀錄檔在 `logs\libjpeg-turbo-<時間>.log`、`logs\libwebp-<時間>.log`、`logs\tfvideo-<時間>.log`。
 
