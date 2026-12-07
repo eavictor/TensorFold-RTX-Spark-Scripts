@@ -8,7 +8,7 @@
       已經有就只補裝 ARM64 C++ 編譯器和 CMake（步驟 2 編圖片解碼程式庫要用）
     - 檢查 CUDA Toolkit 13.x：沒有就停止，開下載頁請你手動裝（winget 沒有 arm64 版）
     - Git（winget 預設安裝）＋ 全域設定
-    - TensorFold 固定用 v1.3.8 發布版本（改設定區的 $TfTag 可以換版本），clone 或切換到那一版
+    - TensorFold 固定用 v1.3.10 發布版本（改設定區的 $TfTag 可以換版本），clone 或切換到那一版
       原始碼放在 %USERPROFILE%\source\repos（舊的 C:\dev\TensorFold 會搬過去）
     - Zig：讀原始碼裡的 .zig-version，安裝完全相同的版本
       （先用 winget；winget 沒有那個版本就從 ziglang.org 下載並核對檢查碼）
@@ -25,7 +25,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $ReposDir   = Join-Path $env:USERPROFILE 'source\repos'
 $TfRoot     = Join-Path $ReposDir 'TensorFold'
 $TfRepo     = 'https://github.com/ashhart/TensorFold.git'
-$TfTag      = 'v1.3.8'               # 固定版本（不抓 GitHub 最新版）；要換版本就改這裡
+$TfTag      = 'v1.3.10'              # 固定版本（不抓 GitHub 最新版）；要換版本就改這裡
 $XgDir      = Join-Path $TfRoot 'xgrammar'   # 跟官方 docs/WINDOWS.md 一樣，放在 TensorFold 資料夾裡
 $XgRepo     = 'https://github.com/mlc-ai/xgrammar'
 $XgFallbackTag = 'v0.2.8'            # 讀不到 TensorFold 文件指定的版本時才用

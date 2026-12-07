@@ -94,7 +94,7 @@ index 223485dfd..1f4426539 100644
      } else null) orelse {
          @import("sys").optional_libraries.warn(.video);
 diff --git a/zig/tests/qwen3_asr_cuda.zig b/zig/tests/qwen3_asr_cuda.zig
-index 8dd26ab94..ceee4ed38 100644
+index 202f8eec9..14811e275 100644
 --- a/zig/tests/qwen3_asr_cuda.zig
 +++ b/zig/tests/qwen3_asr_cuda.zig
 @@ -10,8 +10,9 @@ const usage = "usage: tf-qwen3-asr MODEL_DIR CLIP.wav [--case DIR [--ids-only] [
