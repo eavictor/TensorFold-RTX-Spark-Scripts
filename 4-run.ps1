@@ -1,7 +1,9 @@
 ﻿<#
   TensorFold on NVIDIA RTX Spark (Windows on Arm) - 步驟 4/4：啟動 TensorFold
 
-  模型：TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP（步驟 3 下載的版本）
+  模型：步驟 3 下載的模型（清單在 models.ps1），啟動時會列出來選：
+        第一次一直等你輸入編號；選過之後編號存在 TensorFold\lan\4-run-model.txt，
+        之後 30 秒內沒輸入（或直接按 Enter）就用上次的。也可以用 -Model 指定
   伺服器會在「另一個視窗」執行，關掉那個視窗或按 Ctrl+C 就會停止。
   這個 script 會等伺服器載入完成；預設不送測試問題（會佔 KV cache），要測試加 -Test。
 
@@ -13,9 +15,12 @@
     - 目前網路是「公用」的話，Windows 會擋掉外面連進來的連線，畫面會提示怎麼改
 
   參數（都可以不給，用預設值）：
-    -Context 131072    每個 stream 的 token 上限（最多 262144）
-    -Parallel 2        同時處理幾個請求，每多一個都要多佔記憶體
-                       131072 x 2 約 8 GiB；要 4 個的話改用 -Context 65536 -Parallel 4（約 10 GiB）
+    -Model 2           要跑哪個模型：models.ps1 清單的編號，或 Hugging Face repo 名稱
+    -Context 131072   每個 stream 的 token 上限；沒給就用 models.ps1 裡這個模型的預設值
+                       （Flash Next 預設 131072、最多 262144；Qwen4 預設 1048576 = 1M、最多 1M）
+    -Parallel 2        同時處理幾個請求，每多一個都要多佔記憶體；沒給就用模型的預設值（Flash Next 2、Qwen4 1）
+                       Flash Next：131072 x 2 約 8 GiB；要 4 個的話改用 -Context 65536 -Parallel 4（約 10 GiB）
+                       Qwen4：1M 約 20 GiB／個；要 2 個可以用 -Context 524288 -Parallel 2
     -NoThinking        關掉思考，直接回答（比較快）
     -NoVision          關掉讀圖（預設會開 --vision，client 可以在訊息裡送圖片）
     -Port 8080         API 埠號
@@ -24,13 +29,15 @@
     -NewKey            重新產生隨機的 API key（舊的 key 會失效）
     -ApiKey 你的key    指定 API key（至少 16 個字元，只能用英文字母、數字和 . _ ~ -），
                        會存起來，之後不用再給；舊的 key 會失效
-  例：.\4-run.ps1 -Context 65536 -NoThinking
+  例：.\4-run.ps1 -Model 2
+      .\4-run.ps1 -Context 65536 -NoThinking
       .\4-run.ps1 -NoVision
       .\4-run.ps1 -ApiKey my-tensorfold-key-2026
 #>
 param(
-    [int]$Context = 131072,
-    [int]$Parallel = 2,
+    [string]$Model,
+    [int]$Context = 0,     # 0 = 用 models.ps1 裡這個模型的預設值
+    [int]$Parallel = 0,
     [switch]$NoThinking,
     [switch]$NoVision,
     [int]$Port = 8080,
@@ -45,9 +52,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 # ---------------- 設定 ----------------
 $TfRoot     = Join-Path $env:USERPROFILE 'source\repos\TensorFold'
-$ModelRepo  = 'TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP'
-$ModelRev   = '2b170fa6309d5d1ee380b35636075fac7945f286'
-$ServeName  = 'flash-next'
+# 模型清單在 models.ps1（跟 3-pull 共用）
 $LoadTimeoutMin = 15
 $LanDir     = Join-Path $TfRoot 'lan'
 $KeyFile    = Join-Path $LanDir 'api-key.txt'
@@ -71,12 +76,116 @@ function Get-LanAddresses {
     })
 }
 
+$modelsFile = Join-Path $PSScriptRoot 'models.ps1'
+if (-not (Test-Path $modelsFile)) { Fail "找不到 $modelsFile（模型清單），要跟這個 script 放在同一個資料夾" }
+. $modelsFile
+# 步驟 3 抓的最新版（refs\main 指到的 snapshot）；沒下載回傳 $null
+function Get-ModelSnapshot([string]$Repo) {
+    $dir = Join-Path (Get-HubCache) ('models--' + $Repo.Replace('/', '--'))
+    $ref = Join-Path $dir 'refs\main'
+    if (-not (Test-Path $ref)) { return $null }
+    $snap = Join-Path (Join-Path $dir 'snapshots') (Get-Content $ref -Raw).Trim()
+    if (Test-Path (Join-Path $snap 'config.json')) { return $snap }
+    return $null
+}
+
+# 等使用者輸入編號，最多 $Seconds 秒：時間到回傳 $null；開始打字後就不再倒數，等按 Enter
+function Read-ChoiceTimed([string]$Prompt, [int]$Seconds) {
+    try { $null = [Console]::KeyAvailable } catch { return (Read-Host $Prompt) }   # 不是互動式主控台：沒辦法倒數，直接問
+    while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }        # 丟掉之前誤按的鍵
+    $buf = ''; $typing = $false; $last = -1
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ($true) {
+        if ([Console]::KeyAvailable) {
+            $k = [Console]::ReadKey($true)
+            if ($k.Key -eq 'Enter') { Write-Host ''; return $buf }
+            if ($k.Key -eq 'Backspace') { if ($buf.Length -gt 0) { $buf = $buf.Substring(0, $buf.Length - 1); Write-Host -NoNewline "`b `b" }; continue }
+            if ($k.KeyChar -match '^\d$') {
+                if (-not $typing) { $typing = $true; Write-Host -NoNewline ("`r{0}{1}`r{2}：" -f $Prompt, (' ' * 24), $Prompt) }
+                $buf += $k.KeyChar; Write-Host -NoNewline $k.KeyChar
+            }
+            continue
+        }
+        if (-not $typing) {
+            $left = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+            if ($left -le 0) { Write-Host ''; return $null }
+            if ($left -ne $last) { Write-Host -NoNewline ("`r{0}（{1} 秒後自動用上次的）：  " -f $Prompt, $left); $last = $left }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
+# 選模型：編號照 models.ps1 的順序；選過的編號存在 $ModelFile
+#   第一次（沒有存檔）：一直等你輸入
+#   之後：30 秒內沒輸入（或直接按 Enter）就用上次存的
+$ModelFile = Join-Path $LanDir '4-run-model.txt'
+$ChoiceTimeoutSec = 30
+Step '選擇模型'
+$entry = $null
+if ($Model) {
+    $entry = Resolve-ModelArg $Model
+    if (-not $entry) { Fail "看不懂 '$Model'：請給編號（1 到 $($Models.Count)），或 Hugging Face repo 名稱（擁有者/名稱）" }
+} else {
+    $downloaded = @{}
+    for ($i = 0; $i -lt $Models.Count; $i++) { if (Get-ModelSnapshot $Models[$i].Repo) { $downloaded[$i + 1] = $true } }
+    if ($downloaded.Count -eq 0) { Fail '還沒有下載任何模型，請先跑步驟 3' }
+    # 上次選的：編號要還在清單裡、模型也還在，才算數
+    $savedNo = $null
+    if (Test-Path $ModelFile) {
+        $s = (Get-Content $ModelFile -Raw).Trim()
+        if ($s -match '^\d+$' -and $downloaded.ContainsKey([int]$s)) { $savedNo = [int]$s }
+        else { Warn "$ModelFile 記錄的模型（'$s'）不在清單裡或還沒下載，請重新選" }
+    }
+    for ($i = 0; $i -lt $Models.Count; $i++) {
+        $no = $i + 1
+        $mark = if (-not $downloaded.ContainsKey($no)) { '（還沒下載）' } elseif ($no -eq $savedNo) { '  ← 上次用的' } else { '' }
+        $color = if ($downloaded.ContainsKey($no)) { 'White' } else { 'DarkGray' }
+        Write-Host ('  {0}. {1}{2}' -f $no, $Models[$i].Desc, $mark) -ForegroundColor $color
+        Write-Host ('     {0}' -f $Models[$i].Repo) -ForegroundColor DarkGray
+    }
+    while (-not $entry) {
+        if ($savedNo) {
+            $ans = Read-ChoiceTimed "輸入編號換模型，直接按 Enter 用上次的 $savedNo" $ChoiceTimeoutSec
+            if (-not $ans) { $entry = $Models[$savedNo - 1]; break }
+        } else {
+            $ans = (Read-Host '輸入要跑的模型編號').Trim()
+            if (-not $ans) { continue }
+        }
+        if ($ans -notmatch '^\d+$' -or [int]$ans -lt 1 -or [int]$ans -gt $Models.Count) { Warn "沒有編號 $ans，請輸入 1 到 $($Models.Count)"; continue }
+        if (-not $downloaded.ContainsKey([int]$ans)) { Warn "$($Models[[int]$ans - 1].Repo) 還沒下載（先跑步驟 3），請選別的"; continue }
+        $entry = $Models[[int]$ans - 1]
+    }
+}
+$ModelRepo = $entry.Repo
+$ServeName = $entry.Name
+$IsFlashNext = $ModelRepo -match 'Flash-Next'
+if ($Context -le 0)  { $Context = $entry.Context }
+if ($Parallel -le 0) { $Parallel = $entry.Parallel }
+Ok "$ModelRepo（model 名稱：$ServeName）"
+
 Step '啟動前檢查'
 $server = Join-Path $TfRoot 'zig-out\native\bin\tensorfold-native.exe'
 if (-not (Test-Path $server)) { Fail "找不到 $server，請先跑步驟 2" }
-$snapshot = Join-Path (Get-HubCache) ('models--' + $ModelRepo.Replace('/', '--') + "\snapshots\$ModelRev")
-if (-not (Test-Path (Join-Path $snapshot 'config.json'))) { Fail "找不到模型 $snapshot，請先跑步驟 3" }
+$snapshot = Get-ModelSnapshot $ModelRepo
+if (-not $snapshot) { Fail "找不到模型 $ModelRepo，請先跑步驟 3 下載它" }
 Ok "模型：$snapshot"
+# context 不能超過模型訓練的長度（config.json 的 max_position_embeddings；多模態模型在 text_config 裡）
+try {
+    $cfgJson = Get-Content (Join-Path $snapshot 'config.json') -Raw | ConvertFrom-Json
+    $maxCtx = if ($cfgJson.text_config -and $cfgJson.text_config.max_position_embeddings) { [int]$cfgJson.text_config.max_position_embeddings } else { [int]$cfgJson.max_position_embeddings }
+    if ($maxCtx -gt 0 -and $Context -gt $maxCtx) { Warn "-Context $Context 超過這個模型的上限 $maxCtx，改用 $maxCtx"; $Context = $maxCtx }
+} catch { }
+if ($entry.Tokenizer) {
+    $problem = Install-TokenizerFiles $entry $snapshot
+    if ($problem) { Fail "這個模型缺 tokenizer.json，補的時候出問題：$problem" }
+    Ok 'tokenizer.json、chat_template.jinja（Qwen4 repo 沒附，已從 Qwen 官方 tokenizer-compat 補上）'
+}
+# 記下這次的模型編號，下次 30 秒沒選就用它（清單以外的 repo 沒有編號，不記）
+$idx = [array]::IndexOf(@($Models | ForEach-Object Repo), $ModelRepo)
+if ($idx -ge 0) {
+    New-Item -ItemType Directory -Force -Path $LanDir | Out-Null
+    [IO.File]::WriteAllText($ModelFile, "$($idx + 1)`r`n", (New-Object Text.UTF8Encoding($false)))
+}
 if (Test-Path (Join-Path $TfRoot 'zig-out\native\lib\tfgrammar.dll')) { Ok 'tfgrammar.dll（tool calling 可用）' } else { Warn '沒有 tfgrammar.dll：tool calling 和結構化輸出會回 HTTP 400' }
 try {
     $online = (Get-CimInstance -Namespace root\wmi -ClassName BatteryStatus -ErrorAction Stop | Select-Object -First 1).PowerOnline
@@ -88,6 +197,13 @@ if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyCon
 $argList = @('serve', $ModelRepo, '--name', $ServeName, '--parallel', $Parallel, '--context', $Context,
              '--temperature', '0', '--port', $Port)
 if ($NoThinking) { $argList += '--no-thinking' }
+# 模型專用的參數（models.ps1 的 ExtraArgs）。目前只有 Qwen4 用到：--spill-gib 0
+#   TensorFold v1.4.0 起 serve 預設會把對話狀態存到 SSD（#3619），沒給 --learn / --spill-gib 時自動替模型開 --learn。
+#   但 Qwen4 的 CUDA 伺服器不支援 --learn，結果一啟動就失敗：
+#     tensorfold: Qwen4: --learn and --learn-conversations are unsupported
+#   明確給 --spill-gib 0（0 = 不存到 SSD）就不會套用這個預設，Qwen4 才能正常啟動。
+#   代價只是對話狀態不寫進 SSD，伺服器重開後舊對話要重新算 prompt；記憶體裡的 prompt cache 照常有效。
+if ($entry.ExtraArgs) { $argList += @($entry.ExtraArgs) }
 # 圖片解碼程式庫（步驟 2 編在 zig-out\native\lib）：用環境變數指給伺服器
 # libwebpdecoder.dll 一定要這樣指定（TensorFold 在 Windows 上不會自己找這個檔名）；已經自己設定的就不動
 $srvLib = Join-Path $TfRoot 'zig-out\native\lib'
@@ -98,6 +214,7 @@ foreach ($pair in @(@('TENSORFOLD_LIBTURBOJPEG', 'turbojpeg.dll'), @('TENSORFOLD
 # 讀圖預設開啟；這一版不支援或 -Parallel 小於 2 時，提醒後改成只收文字，伺服器照常啟動
 # 用 capabilities --json 判斷（serve --help 不一定會列出 --vision）
 $Vision = -not $NoVision
+if ($Vision -and $entry.Vision -eq $false) { Warn "$ModelRepo 在這一版 TensorFold 的原生伺服器不支援讀圖：這次只收文字"; $Vision = $false }
 if ($Vision) {
     $caps = $null
     try { $caps = (& $server capabilities --json 2>$null | Out-String) | ConvertFrom-Json } catch { }
@@ -105,7 +222,7 @@ if ($Vision) {
     if ($caps -and $caps.serve -and $caps.serve.flags) { $flagNames = @($caps.serve.flags.PSObject.Properties.Name) }
     if (-not $caps) { Warn '讀不到 capabilities --json，沒辦法確認能不能讀圖：這次只收文字'; $Vision = $false }
     elseif ($flagNames -notcontains '--vision') { Warn '這一版的 tensorfold-native 沒有 --vision 參數：這次只收文字'; $Vision = $false }
-    elseif ($Parallel -lt 2) { Warn 'Flash Next 在 CUDA 上讀圖要 -Parallel 2 以上：這次只收文字'; $Vision = $false }
+    elseif ($IsFlashNext -and $Parallel -lt 2) { Warn 'Flash Next 在 CUDA 上讀圖要 -Parallel 2 以上：這次只收文字'; $Vision = $false }
     else {
         $argList += '--vision'
         # 圖片解碼程式庫：缺少或版本不對時，該格式的圖片會被拒絕

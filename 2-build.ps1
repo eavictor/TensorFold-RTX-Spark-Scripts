@@ -20,6 +20,8 @@
       版本照 TensorFold 要求的（zig\build\video.zig），可以比要求的新，不能比它舊，
       用 zig build video 編出 tfvideo.dll，再把它用到的 FFmpeg DLL 複製到伺服器旁邊。每次都清掉舊的、重新下載最新版。
       失敗只會警告：伺服器照常能用，只是不能送影片。
+    - Qwen4 的 tokenizer：放到 zig-out\native\share\tensorfold\tokenizers\qwen4-ultra
+      （官方只有 macOS/Linux 發布壓縮檔附，自己編譯沒有；沒有的話 Qwen4 模型會拒絕啟動）
     - 跑 GPU 測試：tf-cuda-test info / smoke / glue
 
   參數：
@@ -455,6 +457,17 @@ function Build-TfVideo {
     Ok "FFmpeg DLL 已放到 $binDir：$(@($copied.Keys | Sort-Object) -join '、')"
 }
 Build-TfVideo
+
+# Qwen4 的 tokenizer：官方發布壓縮檔才有的 share\tensorfold\tokenizers\qwen4-ultra，自己編譯要另外補
+# （Qwen4 模型只附 tiktoken.model；沒有這個資料夾，伺服器載入 Qwen4 會拒絕啟動）
+Step 'Qwen4 tokenizer（zig-out\native\share\tensorfold\tokenizers\qwen4-ultra）'
+$modelsFile = Join-Path $PSScriptRoot 'models.ps1'
+if (-not (Test-Path $modelsFile)) { Warn "找不到 $modelsFile，沒有補 Qwen4 tokenizer：Qwen4 模型會起不來" } else {
+    . $modelsFile
+    $problem = Install-Qwen4BundledTokenizer (Join-Path $TfRoot 'zig-out\native')
+    if ($problem) { Warn "補 Qwen4 tokenizer 失敗：$problem（其他模型照常能用；Qwen4 啟動時 4-run 會再補到模型資料夾）" }
+    else { Ok 'tokenizer.json、chat_template.jinja（Qwen 官方 Qwen/Qwen4-35B-A3B 的 tokenizer-compat，SHA-256 跟 TensorFold 釘死的一樣）' }
+}
 
 # 讓伺服器自己確認認不認得這些 DLL（版本不對會寫 usable=false）
 $env:TENSORFOLD_LIBTURBOJPEG = Join-Path $LibDir 'turbojpeg.dll'

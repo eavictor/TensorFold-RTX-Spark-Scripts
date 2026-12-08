@@ -6,10 +6,10 @@
 
 | 順序 | 雙擊 | 做什麼 | 大約時間 |
 |---|---|---|---|
-| 1 | `1-setup.cmd` | 檢查與安裝編譯環境；抓 TensorFold **固定的 v1.3.10 發布版本** | 幾分鐘（要補裝 VS 元件會更久） |
-| 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold、grammar、讀圖用的圖片解碼程式庫和讀影片用的 `tfvideo.dll`（畫面會顯示 Zig 的進度列）、跑 GPU 測試；失敗時準備 AI debug<br>⚠️ **可能會被防毒軟體擋**（下載 FFmpeg DLL 那一段），見下面「防毒軟體可能會擋 `2-build`」 | 第一次十幾分鐘以上 |
-| 3 | `3-pull.cmd` | 下載 TensorFold 官方的 Qwen3.8 Flash Next MLX 4-bit + MTP（約 113 GB） | 看網速 |
-| 4 | `4-run.cmd` | 在新視窗啟動伺服器（預設開放給區域網路的其他機器、開啟讀圖），等模型載入完成（預設不送測試問題，要測試加 `-Test`） | 載入約 1 分鐘 |
+| 1 | `1-setup.cmd` | 檢查與安裝編譯環境；抓 TensorFold **固定的 v1.4.0 發布版本** | 幾分鐘（要補裝 VS 元件會更久） |
+| 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold、grammar、讀圖用的圖片解碼程式庫和讀影片用的 `tfvideo.dll`（畫面會顯示 Zig 的進度列）、補上 Qwen4 的 tokenizer、跑 GPU 測試；失敗時準備 AI debug<br>⚠️ **可能會被防毒軟體擋**（下載 FFmpeg DLL 那一段），見下面「防毒軟體可能會擋 `2-build`」 | 第一次十幾分鐘以上 |
+| 3 | `3-pull.cmd` | 下載模型：直接按 Enter 全部下載（Qwen3.8 Flash Next MLX 4-bit + MTP、Qwen4 35B-A3B TFQ 4.60），或輸入編號只下載一個；每次都抓 Hugging Face 上的最新版，見下面「3-pull 選模型」 | 看網速 |
+| 4 | `4-run.cmd` | 選模型（第一次一直等你選，之後 30 秒沒選就用上次的），在新視窗啟動伺服器（預設開放給區域網路的其他機器、開啟讀圖），等模型載入完成（預設不送測試問題，要測試加 `-Test`） | 載入約 1 分鐘 |
 
 每一步都可以重複執行，已經完成的部分會跳過。前一步出現紅色 `[X]` 就先處理，不要直接跳下一步。
 
@@ -35,19 +35,20 @@
 | NVIDIA 驅動（617.21 以上） | NVIDIA 預設位置 | **要手動裝**：沒有或太舊時 `1-setup` 會停止、開下載頁，裝好再重跑 |
 | CUDA Toolkit 13.x（arm64） | NVIDIA 預設位置 | **要手動裝**：winget 沒有 arm64 版。缺少時 `1-setup` 會停止、開下載頁，裝好再重跑 |
 | Git | Git 預設位置 | winget |
-| Zig（版本照原始碼的 `.zig-version`，v1.3.10 是 0.17.0） | winget 預設位置（`%LOCALAPPDATA%\Microsoft\WinGet\Packages`）；winget 沒有該版本時放 `%LOCALAPPDATA%\Programs\zig` | 先用 winget；沒有就從 ziglang.org 下載並核對檢查碼 |
-| TensorFold 原始碼 | `%USERPROFILE%\source\repos\TensorFold` | git clone 固定的 v1.3.10 發布版本（tag）；舊的 `C:\dev\TensorFold` 會自動搬過來 |
-| xgrammar 原始碼 | `%USERPROFILE%\source\repos\TensorFold\xgrammar`（跟官方 `docs/WINDOWS.md` 一樣放在 TensorFold 資料夾裡） | 版本照 `docs/WINDOWS.md` 指定的（v1.3.10 是 v0.2.8） |
+| Zig（版本照原始碼的 `.zig-version`，v1.4.0 是 0.17.0） | winget 預設位置（`%LOCALAPPDATA%\Microsoft\WinGet\Packages`）；winget 沒有該版本時放 `%LOCALAPPDATA%\Programs\zig` | 先用 winget；沒有就從 ziglang.org 下載並核對檢查碼 |
+| TensorFold 原始碼 | `%USERPROFILE%\source\repos\TensorFold` | git clone 固定的 v1.4.0 發布版本（tag）；舊的 `C:\dev\TensorFold` 會自動搬過來 |
+| xgrammar 原始碼 | `%USERPROFILE%\source\repos\TensorFold\xgrammar`（跟官方 `docs/WINDOWS.md` 一樣放在 TensorFold 資料夾裡） | 版本照 `docs/WINDOWS.md` 指定的（v1.4.0 是 v0.2.8） |
 | 圖片解碼程式庫原始碼：libjpeg-turbo 3.1.4.1、libwebp 1.6.0 | `%USERPROFILE%\source\repos\TensorFold\deps` | `2-build` 用 git 抓固定的版本（tag） |
+| Qwen4 tokenizer（`tokenizer.json`、`chat_template.jinja`） | `%USERPROFILE%\source\repos\TensorFold\zig-out\native\share\tensorfold\tokenizers\qwen4-ultra` | `2-build` 從 Qwen 官方 `Qwen/Qwen4-35B-A3B` 的 `tokenizer-compat/`（固定版本）下載，SHA-256 跟 TensorFold 釘死的一樣才放。官方只有 macOS/Linux 發布壓縮檔附這個資料夾，自己編譯不會產生；沒有的話 Qwen4 會拒絕啟動 |
 | `turbojpeg.dll`、`libwebpdecoder.dll`（讀 JPEG、WebP 圖片用） | `%USERPROFILE%\source\repos\TensorFold\zig-out\native\lib`（跟 `tfgrammar.dll` 放一起） | `2-build` 用 CMake + MSVC 編成 ARM64、靜態連結 C runtime；`4-run` 啟動時用 `TENSORFOLD_LIBTURBOJPEG`、`TENSORFOLD_LIBWEBP` 指給伺服器 |
-| 模型 | Hugging Face 預設快取 `%USERPROFILE%\.cache\huggingface\hub` | `tensorfold-native pull` |
+| 模型 | Hugging Face 預設快取 `%USERPROFILE%\.cache\huggingface\hub` | `tensorfold-native pull`（最新版，不固定版本） |
 | 紀錄檔 | `%USERPROFILE%\source\repos\TensorFold\logs` | 每次執行都會產生新的檔案 |
 
 舊的 `C:\tools\zig` 會從 PATH 拿掉，但資料夾不會刪，確認用不到後自己刪。
 
 ## 版本更新與修正檔
 
-`1-setup` 固定用 TensorFold `v1.3.10`，不會自動抓 GitHub 上的最新版。要換版本，改 `1-setup.ps1` 開頭設定區的 `$TfTag`（例如 `'v1.3.11'`）再重跑，會切換過去（舊版修正改過的檔案會先還原）。Zig 和 xgrammar 的版本也會跟著那一版的要求走。
+`1-setup` 固定用 TensorFold `v1.4.0`，不會自動抓 GitHub 上的最新版。要換版本，改 `1-setup.ps1` 開頭設定區的 `$TfTag`（例如 `'v1.4.1'`）再重跑，會切換過去（舊版修正改過的檔案會先還原）。Zig 和 xgrammar 的版本也會跟著那一版的要求走。
 
 修正檔用版本命名：`tensorfold-<版本>-windows-arm64.patch`，要放在這些 script 旁邊。`2-build` 只會套用**跟目前原始碼版本完全一樣**的修正檔：
 
@@ -60,16 +61,49 @@
 
 修正檔做好之後，重跑 `2-build.cmd` 驗證：編譯成功，而且 GPU 測試 `glue` 全部 byte-equal 才算數。
 
-### 目前的修正檔：`tensorfold-1.3.10-windows-arm64.patch`
+### 目前的修正檔：`tensorfold-1.4.0-windows-arm64.patch`
 
 | 檔案 | 問題 | 修正 |
 |---|---|---|
 | `zig/tests/qwen3_asr_cuda.zig` | 計時函式直接呼叫 Linux 的 `clock_gettime` | 改用 TensorFold 自己的跨平台介面 |
 | `zig/build/muse.zig` | `tf-muse`（多機分散執行的輔助程式）用到 Linux 才有的功能 | 在 Windows 上不編譯 |
-| `zig/build/video.zig` | `tfvideo.dll` 只能靜態連結 FFmpeg，還會連結 Unix 的 `m` 程式庫 | Windows 上改連 FFmpeg 共用 DLL 版的 import library（`lib\*.dll.a`），不連 `m` |
+| `zig/build/video.zig` | `tfvideo.dll` 只能靜態連結 FFmpeg，還會連結 Unix 的 `m` 程式庫；v1.4.0 新增的影片編碼器還會用 `pkg-config` 找外部 codec | Windows 上改連 FFmpeg 共用 DLL 版的 import library（`lib\*.dll.a`），不連 `m`、不跑 `pkg-config`（codec 已經包在 FFmpeg DLL 裡） |
+| `zig/src/families/qwen3_5/cuda_draft_quant_cache.zig` | v1.4.0 新增的草稿模型量化快取（`TF_X_DRAFT_CACHE`）直接呼叫 Linux 的 `munmap`，Windows 連結 `tensorfold-native`、`tf-cuda-test` 時找不到（`lld-link: undefined symbol: munmap`） | 這個快取本來就只在 Linux 開（其他系統 `open` 直接回傳 null），Windows 上不呼叫 `munmap` |
 | `zig/src/core/tfvideo.zig` | Windows 上只用檔名載入 `tfvideo.dll`，但它裝在 `zig-out\native\lib`，不在執行檔旁邊也不在 PATH，所以伺服器啟動時載入失敗、把影片關掉（`/v1/models` 沒有 `video`，送影片回 HTTP 400）；`capabilities --json` 會去 `lib` 找，所以顯示找得到 | Windows 上先找執行檔的 `..\lib\tfvideo.dll`，再找執行檔旁邊，最後才只用檔名（和 capabilities 的找法一樣） |
 
-這個修正檔是直接對 v1.3.10 原版原始碼做的，一個檔案就包含全部修正，不需要也不要再套舊版（v1.3.8）的修正檔。v1.3.7 修正檔裡 `zig/kernels/cuda/fn_int4.cu` 的 `__restrict__` 問題，v1.3.8 起上游已經修好，不用再改。
+這個修正檔是直接對 v1.4.0 原版原始碼做的，一個檔案就包含全部修正，不需要也不要再套舊版（v1.3.10）的修正檔。`tf-muse` 在 v1.4.0 上游已經改成 Windows 不安裝，修正檔裡的那段保留下來，讓單獨叫 `tf-muse` 也不會去編它。v1.3.7 修正檔裡 `zig/kernels/cuda/fn_int4.cu` 的 `__restrict__` 問題，v1.3.8 起上游已經修好，不用再改。
+
+## 3-pull 選模型
+
+雙擊 `3-pull.cmd` 會列出可以下載的模型：**直接按 Enter 就全部下載**，輸入編號只下載那一個。
+
+| 編號 | 模型 |
+|---|---|
+| 1 | `TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP`：Qwen3.8 Flash Next（MLX 4-bit + MTP，CUDA 主要驗證路線） |
+| 2 | `TensorFold/Qwen4-35B-A3B-TFQ-4.60`：Qwen4 35B-A3B（TFQ 4.60），context 最長 1M（1048576），`4-run` 預設就開 1M、1 個 stream。**只收文字**：模型本身有視覺塔，但 TensorFold v1.4.0 的 Qwen4 原生伺服器還沒做讀圖，加 `--vision` 會拒絕啟動，所以 `4-run` 對它不開讀圖。`4-run` 還會替它加 `--spill-gib 0`：v1.4.0 起 serve 預設把對話狀態存到 SSD，會自動開 `--learn`，但 Qwen4 的 CUDA 伺服器不支援，不加就啟動失敗（`Qwen4: --learn and --learn-conversations are unsupported`）；自己打 `tensorfold-native serve` 跑 Qwen4 也要加 |
+
+也可以在 PowerShell 直接指定編號、`all`，或 Hugging Face repo 名稱（清單以外的模型也行）：
+
+```powershell
+.\3-pull.ps1 2
+.\3-pull.ps1 all
+.\3-pull.ps1 TensorFold/Qwen4-35B-A3B-TFQ-4.60
+```
+
+- 全部下載時一個一個下，某個失敗會繼續下一個，最後列出沒下載完成的；重跑會接著下載。
+- **Qwen4 會自動補 tokenizer**：`TensorFold/Qwen4-35B-A3B-TFQ-4.60` 只附 `tiktoken.model`，沒有 `tokenizer.json`；TensorFold v1.3.10 只對官方 Qwen4 Ultra 那一版會自己補，其他 Qwen4 會啟動失敗（`cannot read …/tokenizer.json (UnsupportedModel)`）。v1.4.0 起也認得 TensorFold 重新發布的 V2b 版（包括這個 TFQ-4.60），改用伺服器旁邊的 `share\tensorfold\tokenizers\qwen4-ultra`；這個資料夾官方只有 macOS/Linux 發布壓縮檔附，自己編譯沒有，沒有就報 `cannot load pinned Qwen4 Ultra release tokenizer assets (FileNotFound)`。所以補兩個地方：`2-build` 編完把它裝進 `zig-out\native\share`；`3-pull` 下載完、`4-run` 啟動前，再從 Qwen 官方 `Qwen/Qwen4-35B-A3B` 的 `tokenizer-compat/`（固定版本）下載 `tokenizer.json`、`chat_template.jinja` 放進模型資料夾，SHA-256 跟 TensorFold 原始碼裡釘死的 Qwen4 tokenizer 一樣才放；模型的 `tiktoken.model` 不是同一份詞表就不補。已經有的檔案不會動。
+- 不固定版本：每次都抓 Hugging Face 上最新的（main），模型有更新時重跑就會更新。
+- 模型清單在 `models.ps1`（`3-pull` 和 `4-run` 共用），要加新選項就照格式加一行：`Repo` 是 Hugging Face repo，`Name` 是伺服器的 model 名稱。**新模型加在最後面**：`4-run` 記的是編號，插在中間會讓上次記的編號指到別的模型。
+
+## 4-run 選模型
+
+雙擊 `4-run.cmd` 會列出 `models.ps1` 裡的模型（還沒下載的會標出來，不能選）：
+
+- **第一次**：一直等你輸入編號。
+- **之後**：選過的編號存在 `%USERPROFILE%\source\repos\TensorFold\lan\4-run-model.txt`，畫面會倒數 30 秒，時間到或直接按 Enter 就用上次的；30 秒內輸入別的編號就換模型，並記成新的。
+- 開始打字後就不再倒數，等你按 Enter。
+- 用 `-Model` 指定時不問，也會記下來。
+- `5-remove-build` 會保留這個記錄（跟 API key 一起放在 `lan`），`6-remove-all` 會一起刪掉。
 
 ## 4-run 的參數
 
@@ -81,10 +115,11 @@
 
 | 參數 | 預設 | 說明 |
 |---|---|---|
-| `-Context` | 131072 | 每個 stream 的 token 上限，最多 262144 |
-| `-Parallel` | 2 | 同時處理幾個請求；131072 × 2 約 8 GiB。要 4 個就搭配 `-Context 65536`（約 10 GiB） |
+| `-Model` | 自動 | 要跑哪個模型：`models.ps1` 清單的編號，或 Hugging Face repo 名稱，例如 `.\4-run.ps1 -Model 2`，給了就不問。不給的話會列出來選，見上面「4-run 選模型」 |
+| `-Context` | 看模型 | 每個 stream 的 token 上限。Flash Next 預設 131072、最多 262144；Qwen4 預設 1048576（1M）、最多 1M。超過模型上限會自動改成上限 |
+| `-Parallel` | 看模型 | 同時處理幾個請求。Flash Next 預設 2：131072 × 2 約 8 GiB，要 4 個就搭配 `-Context 65536`（約 10 GiB）。Qwen4 預設 1：1M 約 20 GiB，要 2 個可以用 `-Context 524288 -Parallel 2` |
 | `-NoThinking` | 關 | 加上去就不思考、直接回答 |
-| `-NoVision` | 關 | 讀圖（`--vision`）預設開啟，雙擊就能送圖片；加上去就只收文字。讀圖要 `-Parallel 2` 以上（預設就是 2），版本不支援、或加了 `--vision` 伺服器起不來時，會提醒並自動改成只收文字重開。缺少 JPEG／WebP 解碼程式庫時會列出來。啟動後會檢查 `/v1/models` 回報的 `vision` |
+| `-NoVision` | 關 | 讀圖（`--vision`）預設開啟，雙擊就能送圖片；加上去就只收文字。Flash Next 讀圖要 `-Parallel 2` 以上（預設就是 2），版本不支援、或加了 `--vision` 伺服器起不來時，會提醒並自動改成只收文字重開。缺少 JPEG／WebP 解碼程式庫時會列出來。啟動後會檢查 `/v1/models` 回報的 `vision` |
 | `-Port` | 8080 | API 埠號 |
 | `-Test` | 關 | 加上去才會在載入完成後送一個中文問題測試。預設不送，避免測試請求佔用 KV cache |
 | `-LocalOnly` | 關 | 只給這台電腦用（127.0.0.1），不用 API key、不動防火牆 |
@@ -100,9 +135,9 @@
 | PNG | 不需要另外裝（待實測） | — |
 | JPEG | `turbojpeg.dll`（libjpeg-turbo **3.1.4.1**，TensorFold 只認這一版） | `2-build` 自動編 |
 | WebP | `libwebpdecoder.dll`（libwebp **1.6.0**，TensorFold 只認這一版） | `2-build` 自動編；Windows 上一定要用 `TENSORFOLD_LIBWEBP` 指定，`4-run` 會自動設 |
-| 影片 | `tfvideo.dll`，加上 FFmpeg 的 `avcodec`、`avformat`、`avutil`、`swscale` DLL | `2-build` 每次都清掉舊的、重新下載 BtbN 編好的 FFmpeg（Windows ARM64、LGPL、共用 DLL 版）再編 `tfvideo.dll`。版本照 TensorFold 的要求（`zig\build\video.zig` 的 `pinned`，v1.3.10 是 9.0.2）：從 BtbN 現有的分支挑不比要求舊、而且最接近的那個。FFmpeg DLL 放在伺服器執行檔旁邊（`zig-out\native\bin`） |
+| 影片 | `tfvideo.dll`，加上 FFmpeg 的 `avcodec`、`avformat`、`avutil`、`swscale` DLL | `2-build` 每次都清掉舊的、重新下載 BtbN 編好的 FFmpeg（Windows ARM64、LGPL、共用 DLL 版）再編 `tfvideo.dll`。版本照 TensorFold 的要求（`zig\build\video.zig` 的 `pinned`，v1.4.0 是 9.0.2）：從 BtbN 現有的分支挑不比要求舊、而且最接近的那個。FFmpeg DLL 放在伺服器執行檔旁邊（`zig-out\native\bin`） |
 
-> ⚠️ **Qwen3.8 Flash Next 在這套（原生伺服器 + CUDA）上目前不能看影片**，`tfvideo.dll` 編好了也一樣：v1.3.10 原生伺服器的 Flash Next CUDA 讀圖程式（`zig\src\families\flashnext\cuda_images.zig`）只做了圖片，沒有影片的部分，所以 `/v1/models` 的 `input_types` 只有 `text`、`image`，送 `video_url` 會回 HTTP 400。TensorFold 文件裡「Flash Next 在 CUDA 上能讀影片」指的是 Python 版伺服器（用 PyAV 每秒截 2 張畫面，每 2 張一組，用影片 token 和時間戳送進模型）。原生伺服器上能讀影片的是 GLM-5.3-Flash，以及 Mac（Metal）上的 Flash Next。要給模型看影片，就由程式自己截幾張畫面當圖片送。
+> ⚠️ **Qwen3.8 Flash Next 在這套（原生伺服器 + CUDA）上目前不能看影片**，`tfvideo.dll` 編好了也一樣：v1.4.0 原生伺服器的 Flash Next CUDA 讀圖程式（`zig\src\families\flashnext\cuda_images.zig`）只做了圖片，沒有影片的部分，所以 `/v1/models` 的 `input_types` 只有 `text`、`image`，送 `video_url` 會回 HTTP 400。TensorFold 文件裡「Flash Next 在 CUDA 上能讀影片」指的是 Python 版伺服器（用 PyAV 每秒截 2 張畫面，每 2 張一組，用影片 token 和時間戳送進模型）。原生伺服器上能讀影片的是 GLM-5.3-Flash，以及 Mac（Metal）上的 Flash Next。要給模型看影片，就由程式自己截幾張畫面當圖片送。
 
 `2-build` 編解碼程式庫失敗只會出現黃色警告，伺服器照常能用，只是那種格式的圖片會被拒絕。`tfvideo.dll` 也一樣，失敗只是不能送影片。紀錄檔在 `logs\libjpeg-turbo-<時間>.log`、`logs\libwebp-<時間>.log`、`logs\tfvideo-<時間>.log`。
 
@@ -131,7 +166,7 @@
 |---|---|---|
 | Base URL | `http://127.0.0.1:8080/v1` | `http://<畫面上列的 IP>:8080/v1` |
 | API key | 畫面上列的 key | 畫面上列的 key |
-| Model | `flash-next` | `flash-next` |
+| Model | 畫面上列的 Model（Flash Next 是 `flash-next`，Qwen4 35B-A3B 是 `qwen4-35b-a3b`） | 同左 |
 
 `5-remove-build` 會保留 key 和防火牆規則；`6-remove-all` 會一起刪掉。
 
@@ -173,7 +208,7 @@ $Sm = '121'    # 改成那張 GPU 的 compute capability，去掉小數點
 
 ## 注意
 
-- 模型是 TensorFold 官方的 `TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP`，這是它在 NVIDIA GPU 上主要驗證的 Flash Next 版本（官方在 GB10 上驗證；RTX Spark 跟 GB10 同為 sm_121）。「MLX 4-bit」只是權重格式，執行的是 TensorFold 自己的 CUDA kernel。
+- 預設模型是 TensorFold 官方的 `TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP`，這是它在 NVIDIA GPU 上主要驗證的 Flash Next 版本（官方在 GB10 上驗證；RTX Spark 跟 GB10 同為 sm_121）。「MLX 4-bit」只是權重格式，執行的是 TensorFold 自己的 CUDA kernel。
 - 跑模型時要插電，電源模式切到效能模式，不然 GPU 會降頻。
 - 一次只能跑一個模型。要換模型，先關掉伺服器視窗。
 - 防毒軟體（例如卡巴斯基）可能會把 `2-build` 當成可疑程式，見上面「防毒軟體可能會擋 `2-build`」。

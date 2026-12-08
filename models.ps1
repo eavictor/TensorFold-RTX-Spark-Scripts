@@ -1,0 +1,92 @@
+﻿# 3-pull 和 4-run 共用的模型清單：要加新模型，照格式加一行
+#   Repo：Hugging Face repo（擁有者/名稱），每次都抓最新版（main）
+#   Name：伺服器的 model 名稱（client 送請求時填的 model）
+#   Desc：選單上顯示的說明
+#   Vision：$true = 4-run 預設開讀圖（--vision）；$false = 這個模型在目前的 TensorFold 不支援讀圖，只收文字
+#   Tokenizer：$null，或 'qwen4' = repo 只附 tiktoken.model，要補 tokenizer.json，見下面 Install-TokenizerFiles
+#   Context / Parallel：4-run 沒給 -Context / -Parallel 時用的預設值
+#     （context 上限是模型 config.json 的 max_position_embeddings：Flash Next 262144、Qwen4 1048576）
+#   ExtraArgs：4-run 啟動伺服器時多加的參數
+#     Qwen4 要 --spill-gib 0：v1.4.0 起 serve 預設把對話狀態存到 SSD（#3619），會自動替 Qwen4 開 --learn，
+#     但 Qwen4 的 CUDA 伺服器不支援，啟動就失敗（"Qwen4: --learn and --learn-conversations are unsupported"）。
+#     明確給 --spill-gib 0 就不會套用這個預設
+# 新模型加在最後面：4-run 記的是編號（第幾個），插在中間會讓記錄指到別的模型
+# Qwen4 的 Vision = $false：TensorFold v1.4.0 的 Qwen4 原生伺服器一律拒絕 --vision（CUDA 和 Metal 都一樣）
+#   （zig/src/families/qwen4/native_host.zig："Qwen4: --vision needs a published dense image schema"）
+# Qwen4 預設 1M context、1 個 stream：40 層裡只有 10 層是 full attention，KV cache 約 20 KiB/token，1M 約 20 GiB
+$Models = @(
+    [pscustomobject]@{ Repo = 'TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP'; Name = 'flash-next';    Desc = 'Qwen3.8 Flash Next（MLX 4-bit + MTP，CUDA 主要驗證路線）'; Vision = $true;  Tokenizer = $null;   Context = 131072;  Parallel = 2; ExtraArgs = @() },
+    [pscustomobject]@{ Repo = 'TensorFold/Qwen4-35B-A3B-TFQ-4.60';          Name = 'qwen4-35b-a3b'; Desc = 'Qwen4 35B-A3B（TFQ 4.60，1M context，只收文字）';             Vision = $false; Tokenizer = 'qwen4'; Context = 1048576; Parallel = 1; ExtraArgs = @('--spill-gib', '0') }
+)
+
+# 清單以外的 repo：用 repo 名稱的後半段當 model 名稱
+function Get-ModelEntry([string]$Repo) {
+    $m = $Models | Where-Object { $_.Repo -eq $Repo } | Select-Object -First 1
+    if ($m) { return $m }
+    return [pscustomobject]@{ Repo = $Repo; Name = ($Repo.Split('/')[1]).ToLower(); Desc = $Repo; Vision = $true; Tokenizer = $null; Context = 131072; Parallel = 2; ExtraArgs = @() }
+}
+
+# 參數可以是編號（清單裡的第幾個）或 repo 名稱；看不懂回傳 $null
+function Resolve-ModelArg([string]$Arg) {
+    if ($Arg -match '^\d+$') {
+        $n = [int]$Arg
+        if ($n -ge 1 -and $n -le $Models.Count) { return $Models[$n - 1] }
+        return $null
+    }
+    if ($Arg -match '^[^/\s]+/[^/\s]+$') { return (Get-ModelEntry $Arg) }
+    return $null
+}
+
+# ---------------- Qwen4 的 tokenizer ----------------
+# Qwen4 的 repo 只附 tiktoken.model，沒有 tokenizer.json。TensorFold v1.3.10 只對「官方 Qwen4 Ultra 那一版」
+# （config.json 完全一樣）改用它自己帶的 tokenizer，其他 Qwen4 checkpoint 會因為讀不到 tokenizer.json 起不來。
+# v1.4.0 起也認得 V2b 版（包括 TFQ-4.60），但它找的 share\tensorfold\tokenizers\qwen4-ultra 在 Windows 編譯裡沒有裝，所以還是要補。
+# 這裡補上的兩個檔案取自 Qwen 官方 Qwen/Qwen4-35B-A3B 的 tokenizer-compat/（固定版本），
+# SHA-256 跟 TensorFold 原始碼 zig/src/server/qwen4_release_assets.zig 釘死的 Qwen4 tokenizer 完全一樣。
+$Qwen4TokenizerSource = 'https://huggingface.co/Qwen/Qwen4-35B-A3B/resolve/e45bb9529f2e6c3f4c2c91984926a3e1619f296d/tokenizer-compat'
+$Qwen4RanksSha = '0962a705e31bbe4a227efd28017240ad97378a5aeb16ea0fa0b818048dda7315'   # tiktoken.model（同一份詞表才補）
+$Qwen4TokenizerFiles = @(
+    @{ Name = 'tokenizer.json';      Sha = 'acfb8b5f1aefe5b6705cb33f4bd82e0525efcd6c26658f26a15397696983262e' },
+    @{ Name = 'chat_template.jinja'; Sha = '33d8fe1cbc49b3320af4afe54b00b9cb14dbf26745e2284fa601bbf46eb958e0' }
+)
+
+# 把 Qwen4 tokenizer 檔案下載到 $Dir（先存成 .download，SHA-256 對了才改名）。回傳 $null = 好了；字串 = 問題
+# $Files 是 $Qwen4TokenizerFiles 裡要下載的那幾個
+function Save-Qwen4TokenizerFiles([string]$Dir, $Files) {
+    New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+    $oldProgress = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try {
+        foreach ($f in $Files) {
+            $dst = Join-Path $Dir $f.Name
+            $tmp = "$dst.download"
+            try { Invoke-WebRequest -Uri "$Qwen4TokenizerSource/$($f.Name)" -OutFile $tmp -UseBasicParsing -ErrorAction Stop }
+            catch { Remove-Item $tmp -Force -ErrorAction SilentlyContinue; return "下載 $($f.Name) 失敗：$($_.Exception.Message)" }
+            if ((Get-FileHash $tmp -Algorithm SHA256).Hash -ne $f.Sha) { Remove-Item $tmp -Force; return "下載的 $($f.Name) SHA-256 不對，沒有放進去" }
+            Move-Item $tmp $dst -Force
+        }
+    } finally { $ProgressPreference = $oldProgress }
+    return $null
+}
+
+# 需要的話把 tokenizer 檔案補進模型資料夾（snapshot）。回傳 $null = 好了（或不需要）；字串 = 問題
+# 已經有的檔案不動（模型 repo 以後自己附的話不會被蓋掉）
+function Install-TokenizerFiles($Entry, [string]$Snapshot) {
+    if ($Entry.Tokenizer -ne 'qwen4') { return $null }
+    $missing = @($Qwen4TokenizerFiles | Where-Object { -not (Test-Path (Join-Path $Snapshot $_.Name)) })
+    if ($missing.Count -eq 0) { return $null }
+    $ranks = Join-Path $Snapshot 'tiktoken.model'
+    if (-not (Test-Path $ranks)) { return "$Snapshot 裡沒有 tiktoken.model，不知道要配哪一份 tokenizer" }
+    if ((Get-FileHash $ranks -Algorithm SHA256).Hash -ne $Qwen4RanksSha) { return 'tiktoken.model 跟已知的 Qwen4 詞表不一樣（模型改版了？），沒有自動補 tokenizer.json' }
+    return (Save-Qwen4TokenizerFiles $Snapshot $missing)
+}
+
+# TensorFold 自己找的 Qwen4 tokenizer：伺服器執行檔的 ..\share\tensorfold\tokenizers\qwen4-ultra
+# 官方只有 macOS/Linux 的發布壓縮檔附這個資料夾，自己編譯（zig build）不會產生，所以 2-build 編完要補上。
+# 模型資料夾沒有 tokenizer.json、config.json 又是 Ultra 或 V2b 版（v1.4.0 起）時，伺服器就用這裡的；找不到會拒絕啟動。
+# $NativeDir = zig-out\native。回傳 $null = 好了；字串 = 問題。已經在而且 SHA-256 對的就不重新下載
+function Install-Qwen4BundledTokenizer([string]$NativeDir) {
+    $dir = Join-Path $NativeDir 'share\tensorfold\tokenizers\qwen4-ultra'
+    $need = @($Qwen4TokenizerFiles | Where-Object { $p = Join-Path $dir $_.Name; -not ((Test-Path $p) -and (Get-FileHash $p -Algorithm SHA256).Hash -eq $_.Sha) })
+    if ($need.Count -eq 0) { return $null }
+    return (Save-Qwen4TokenizerFiles $dir $need)
+}
