@@ -6,17 +6,14 @@
 #   Tokenizer：$null，或 'qwen4' = repo 只附 tiktoken.model，要補 tokenizer.json，見下面 Install-TokenizerFiles
 #   Context / Parallel：4-run 沒給 -Context / -Parallel 時用的預設值
 #     （context 上限是模型 config.json 的 max_position_embeddings：Flash Next 262144、Qwen4 1048576）
-#   ExtraArgs：4-run 啟動伺服器時多加的參數
-#     Qwen4 要 --spill-gib 0：v1.4.0 起 serve 預設把對話狀態存到 SSD（#3619），會自動替 Qwen4 開 --learn，
-#     但 Qwen4 的 CUDA 伺服器不支援，啟動就失敗（"Qwen4: --learn and --learn-conversations are unsupported"）。
-#     明確給 --spill-gib 0 就不會套用這個預設
+#   ExtraArgs：4-run 啟動伺服器時多加的參數（例如 @('--spill-gib', '0')）
 # 新模型加在最後面：4-run 記的是編號（第幾個），插在中間會讓記錄指到別的模型
-# Qwen4 的 Vision = $false：TensorFold v1.4.0 的 Qwen4 原生伺服器一律拒絕 --vision（CUDA 和 Metal 都一樣）
+# Qwen4 的 Vision = $false：TensorFold v1.4.1 的 Qwen4 原生伺服器在 CUDA 上一律拒絕 --vision（讀圖只做了 Metal）
 #   （zig/src/families/qwen4/native_host.zig："Qwen4: --vision needs a published dense image schema"）
 # Qwen4 預設 1M context、1 個 stream：40 層裡只有 10 層是 full attention，KV cache 約 20 KiB/token，1M 約 20 GiB
 $Models = @(
     [pscustomobject]@{ Repo = 'TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP'; Name = 'flash-next';    Desc = 'Qwen3.8 Flash Next（MLX 4-bit + MTP，CUDA 主要驗證路線）'; Vision = $true;  Tokenizer = $null;   Context = 131072;  Parallel = 2; ExtraArgs = @() },
-    [pscustomobject]@{ Repo = 'TensorFold/Qwen4-35B-A3B-TFQ-4.60';          Name = 'qwen4-35b-a3b'; Desc = 'Qwen4 35B-A3B（TFQ 4.60，1M context，只收文字）';             Vision = $false; Tokenizer = 'qwen4'; Context = 1048576; Parallel = 1; ExtraArgs = @('--spill-gib', '0') }
+    [pscustomobject]@{ Repo = 'TensorFold/Qwen4-35B-A3B-TFQ-4.60';          Name = 'qwen4-35b-a3b'; Desc = 'Qwen4 35B-A3B（TFQ 4.60，1M context，只收文字）';             Vision = $false; Tokenizer = 'qwen4'; Context = 1048576; Parallel = 1; ExtraArgs = @() }
 )
 
 # 清單以外的 repo：用 repo 名稱的後半段當 model 名稱

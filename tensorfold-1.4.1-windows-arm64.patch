@@ -140,10 +140,10 @@ index f5eb2d1c1..d4dd472bf 100644
      if (!std.mem.eql(u8, &hd.magic, magic) or !std.mem.eql(u8, &hd.key, &key)) return error.NotOurs;
      const blocks = std.math.divCeil(u64, hd.payload, block) catch return error.NotOurs;
 diff --git a/zig/tests/qwen3_asr_cuda.zig b/zig/tests/qwen3_asr_cuda.zig
-index 202f8eec9..14811e275 100644
+index 7ef08eb65..5bc7626f1 100644
 --- a/zig/tests/qwen3_asr_cuda.zig
 +++ b/zig/tests/qwen3_asr_cuda.zig
-@@ -10,8 +10,9 @@ const usage = "usage: tf-qwen3-asr MODEL_DIR CLIP.wav [--case DIR [--ids-only] [
+@@ -12,8 +12,9 @@ const usage = "usage: tf-qwen3-asr MODEL_DIR CLIP.wav [--case DIR [--ids-only] [
  const eos = [_]u32{ 151645, 151643 };
  
  fn seconds() f64 {

@@ -197,12 +197,8 @@ if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyCon
 $argList = @('serve', $ModelRepo, '--name', $ServeName, '--parallel', $Parallel, '--context', $Context,
              '--temperature', '0', '--port', $Port)
 if ($NoThinking) { $argList += '--no-thinking' }
-# 模型專用的參數（models.ps1 的 ExtraArgs）。目前只有 Qwen4 用到：--spill-gib 0
-#   TensorFold v1.4.0 起 serve 預設會把對話狀態存到 SSD（#3619），沒給 --learn / --spill-gib 時自動替模型開 --learn。
-#   但 Qwen4 的 CUDA 伺服器不支援 --learn，結果一啟動就失敗：
-#     tensorfold: Qwen4: --learn and --learn-conversations are unsupported
-#   明確給 --spill-gib 0（0 = 不存到 SSD）就不會套用這個預設，Qwen4 才能正常啟動。
-#   代價只是對話狀態不寫進 SSD，伺服器重開後舊對話要重新算 prompt；記憶體裡的 prompt cache 照常有效。
+# 模型專用的參數（models.ps1 的 ExtraArgs）。目前沒有模型用到
+#   （v1.4.0 時 Qwen4 要加 --spill-gib 0，因為預設 SSD spill 會替它開不支援的 --learn；v1.4.1 上游已經不對 Qwen4 套用這個預設）
 if ($entry.ExtraArgs) { $argList += @($entry.ExtraArgs) }
 # 圖片解碼程式庫（步驟 2 編在 zig-out\native\lib）：用環境變數指給伺服器
 # libwebpdecoder.dll 一定要這樣指定（TensorFold 在 Windows 上不會自己找這個檔名）；已經自己設定的就不動

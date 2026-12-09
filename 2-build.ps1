@@ -220,7 +220,9 @@ foreach ($line in (& cmd.exe /d /c $tmpCmd)) {
     if ($line -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process') }
 }
 Remove-Item $tmpCmd -ErrorAction SilentlyContinue
-$clBanner = (& cl.exe 2>&1 | Select-Object -First 1 | Out-String).Trim()
+# cl.exe 的版本資訊印在 stderr；在 Windows PowerShell 5.1 直接用 2>&1 接會變成紅色的 NativeCommandError，
+# 所以交給 cmd.exe 自己把 stderr 併進 stdout
+$clBanner = (& cmd.exe /d /c 'cl.exe 2>&1' | Select-Object -First 1 | Out-String).Trim()
 if ($clBanner -notmatch 'ARM64') { Fail "cl.exe 不是 ARM64 版：$clBanner" }
 Ok $clBanner
 $env:CL = '/utf-8'
