@@ -7,14 +7,20 @@
 #   Context / Parallel：4-run 沒給 -Context / -Parallel 時用的預設值
 #     （context 上限是模型 config.json 的 max_position_embeddings：Flash Next 262144、Qwen4 1048576）
 #   ExtraArgs：4-run 啟動伺服器時多加的參數（例如 @('--spill-gib', '0')）
-# 新模型加在最後面：4-run 記的是編號（第幾個），插在中間會讓記錄指到別的模型
+# 順序就是選單的編號，可以插在任何位置：4-run 記的是上次用的 repo 名稱，不是編號
+# 第一個 Uncensored 版：個人轉檔（不是 TensorFold 官方），權重排列、形狀、dtype 和 config.json 跟官方 4-bit 版完全一樣，
+#   所以走同一套程式；安全限制被移除了（abliterated），會回答原版拒絕的內容
 # Qwen4 的 Vision = $false：TensorFold v1.4.1 的 Qwen4 原生伺服器在 CUDA 上一律拒絕 --vision（讀圖只做了 Metal）
 #   （zig/src/families/qwen4/native_host.zig："Qwen4: --vision needs a published dense image schema"）
 # Qwen4 預設 1M context、1 個 stream：40 層裡只有 10 層是 full attention，KV cache 約 20 KiB/token，1M 約 20 GiB
 $Models = @(
+    [pscustomobject]@{ Repo = 'yikoudazhong/Qwen3.8-Flash-Next-Uncensored-TF-4bit-MTP'; Name = 'flash-next-uncensored'; Desc = 'Qwen3.8 Flash Next Uncensored（移除安全限制；格式跟官方 MLX 4-bit + MTP 一樣）'; Vision = $true; Tokenizer = $null; Context = 131072; Parallel = 2; ExtraArgs = @() },
     [pscustomobject]@{ Repo = 'TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP'; Name = 'flash-next';    Desc = 'Qwen3.8 Flash Next（MLX 4-bit + MTP，CUDA 主要驗證路線）'; Vision = $true;  Tokenizer = $null;   Context = 131072;  Parallel = 2; ExtraArgs = @() },
     [pscustomobject]@{ Repo = 'TensorFold/Qwen4-35B-A3B-TFQ-4.60';          Name = 'qwen4-35b-a3b'; Desc = 'Qwen4 35B-A3B（TFQ 4.60，1M context，只收文字）';             Vision = $false; Tokenizer = 'qwen4'; Context = 1048576; Parallel = 1; ExtraArgs = @() }
 )
+
+# 舊版 4-run 記的是編號，照當時的清單順序換回 repo 名稱（新版直接記 repo 名稱）
+$LegacyModelOrder = @('TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP', 'TensorFold/Qwen4-35B-A3B-TFQ-4.60')
 
 # 清單以外的 repo：用 repo 名稱的後半段當 model 名稱
 function Get-ModelEntry([string]$Repo) {

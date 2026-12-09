@@ -2,7 +2,7 @@
   TensorFold on NVIDIA RTX Spark (Windows on Arm) - 步驟 4/4：啟動 TensorFold
 
   模型：步驟 3 下載的模型（清單在 models.ps1），啟動時會列出來選：
-        第一次一直等你輸入編號；選過之後編號存在 TensorFold\lan\4-run-model.txt，
+        第一次一直等你輸入編號；選過的模型（repo 名稱）存在 TensorFold\lan\4-run-model.txt，
         之後 30 秒內沒輸入（或直接按 Enter）就用上次的。也可以用 -Model 指定
   伺服器會在「另一個視窗」執行，關掉那個視窗或按 Ctrl+C 就會停止。
   這個 script 會等伺服器載入完成；預設不送測試問題（會佔 KV cache），要測試加 -Test。
@@ -15,7 +15,7 @@
     - 目前網路是「公用」的話，Windows 會擋掉外面連進來的連線，畫面會提示怎麼改
 
   參數（都可以不給，用預設值）：
-    -Model 2           要跑哪個模型：models.ps1 清單的編號，或 Hugging Face repo 名稱
+    -Model 3           要跑哪個模型：models.ps1 清單的編號，或 Hugging Face repo 名稱
     -Context 131072   每個 stream 的 token 上限；沒給就用 models.ps1 裡這個模型的預設值
                        （Flash Next 預設 131072、最多 262144；Qwen4 預設 1048576 = 1M、最多 1M）
     -Parallel 2        同時處理幾個請求，每多一個都要多佔記憶體；沒給就用模型的預設值（Flash Next 2、Qwen4 1）
@@ -29,7 +29,7 @@
     -NewKey            重新產生隨機的 API key（舊的 key 會失效）
     -ApiKey 你的key    指定 API key（至少 16 個字元，只能用英文字母、數字和 . _ ~ -），
                        會存起來，之後不用再給；舊的 key 會失效
-  例：.\4-run.ps1 -Model 2
+  例：.\4-run.ps1 -Model 3
       .\4-run.ps1 -Context 65536 -NoThinking
       .\4-run.ps1 -NoVision
       .\4-run.ps1 -ApiKey my-tensorfold-key-2026
@@ -115,7 +115,7 @@ function Read-ChoiceTimed([string]$Prompt, [int]$Seconds) {
     }
 }
 
-# 選模型：編號照 models.ps1 的順序；選過的編號存在 $ModelFile
+# 選模型：編號照 models.ps1 的順序；選過的模型（repo 名稱）存在 $ModelFile
 #   第一次（沒有存檔）：一直等你輸入
 #   之後：30 秒內沒輸入（或直接按 Enter）就用上次存的
 $ModelFile = Join-Path $LanDir '4-run-model.txt'
@@ -129,11 +129,13 @@ if ($Model) {
     $downloaded = @{}
     for ($i = 0; $i -lt $Models.Count; $i++) { if (Get-ModelSnapshot $Models[$i].Repo) { $downloaded[$i + 1] = $true } }
     if ($downloaded.Count -eq 0) { Fail '還沒有下載任何模型，請先跑步驟 3' }
-    # 上次選的：編號要還在清單裡、模型也還在，才算數
+    # 上次選的：記的是 repo 名稱（舊版記編號，照舊清單換成 repo 名稱），要還在清單裡、模型也還在，才算數
     $savedNo = $null
     if (Test-Path $ModelFile) {
         $s = (Get-Content $ModelFile -Raw).Trim()
-        if ($s -match '^\d+$' -and $downloaded.ContainsKey([int]$s)) { $savedNo = [int]$s }
+        if ($s -match '^\d+$' -and [int]$s -ge 1 -and [int]$s -le $LegacyModelOrder.Count) { $s = $LegacyModelOrder[[int]$s - 1] }
+        $no = [array]::IndexOf(@($Models | ForEach-Object Repo), $s) + 1
+        if ($no -ge 1 -and $downloaded.ContainsKey($no)) { $savedNo = $no }
         else { Warn "$ModelFile 記錄的模型（'$s'）不在清單裡或還沒下載，請重新選" }
     }
     for ($i = 0; $i -lt $Models.Count; $i++) {
@@ -180,11 +182,10 @@ if ($entry.Tokenizer) {
     if ($problem) { Fail "這個模型缺 tokenizer.json，補的時候出問題：$problem" }
     Ok 'tokenizer.json、chat_template.jinja（Qwen4 repo 沒附，已從 Qwen 官方 tokenizer-compat 補上）'
 }
-# 記下這次的模型編號，下次 30 秒沒選就用它（清單以外的 repo 沒有編號，不記）
-$idx = [array]::IndexOf(@($Models | ForEach-Object Repo), $ModelRepo)
-if ($idx -ge 0) {
+# 記下這次的模型（存 repo 名稱，清單順序改了也不會指錯），下次 30 秒沒選就用它（清單以外的 repo 不記）
+if ([array]::IndexOf(@($Models | ForEach-Object Repo), $ModelRepo) -ge 0) {
     New-Item -ItemType Directory -Force -Path $LanDir | Out-Null
-    [IO.File]::WriteAllText($ModelFile, "$($idx + 1)`r`n", (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText($ModelFile, "$ModelRepo`r`n", (New-Object Text.UTF8Encoding($false)))
 }
 if (Test-Path (Join-Path $TfRoot 'zig-out\native\lib\tfgrammar.dll')) { Ok 'tfgrammar.dll（tool calling 可用）' } else { Warn '沒有 tfgrammar.dll：tool calling 和結構化輸出會回 HTTP 400' }
 try {

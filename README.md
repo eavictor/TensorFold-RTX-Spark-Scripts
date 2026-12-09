@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 1 | `1-setup.cmd` | 檢查與安裝編譯環境；抓 TensorFold **固定的 v1.4.1 發布版本** | 幾分鐘（要補裝 VS 元件會更久） |
 | 2 | `2-build.cmd` | 套用該版本的修正（有的話）、編譯 TensorFold、grammar、讀圖用的圖片解碼程式庫和讀影片用的 `tfvideo.dll`（畫面會顯示 Zig 的進度列）、補上 Qwen4 的 tokenizer、跑 GPU 測試；失敗時準備 AI debug<br>⚠️ **可能會被防毒軟體擋**（下載 FFmpeg DLL 那一段），見下面「防毒軟體可能會擋 `2-build`」 | 第一次十幾分鐘以上 |
-| 3 | `3-pull.cmd` | 下載模型：直接按 Enter 全部下載（Qwen3.8 Flash Next MLX 4-bit + MTP、Qwen4 35B-A3B TFQ 4.60），或輸入編號只下載一個；每次都抓 Hugging Face 上的最新版，見下面「3-pull 選模型」 | 看網速 |
+| 3 | `3-pull.cmd` | 下載模型：直接按 Enter 全部下載（Qwen3.8 Flash Next Uncensored、Qwen3.8 Flash Next MLX 4-bit + MTP、Qwen4 35B-A3B TFQ 4.60），或輸入編號只下載一個；每次都抓 Hugging Face 上的最新版，見下面「3-pull 選模型」 | 看網速 |
 | 4 | `4-run.cmd` | 選模型（第一次一直等你選，之後 30 秒沒選就用上次的），在新視窗啟動伺服器（預設開放給區域網路的其他機器、開啟讀圖），等模型載入完成（預設不送測試問題，要測試加 `-Test`） | 載入約 1 分鐘 |
 
 每一步都可以重複執行，已經完成的部分會跳過。前一步出現紅色 `[X]` 就先處理，不要直接跳下一步。
@@ -79,13 +79,14 @@
 
 | 編號 | 模型 |
 |---|---|
-| 1 | `TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP`：Qwen3.8 Flash Next（MLX 4-bit + MTP，CUDA 主要驗證路線） |
-| 2 | `TensorFold/Qwen4-35B-A3B-TFQ-4.60`：Qwen4 35B-A3B（TFQ 4.60），context 最長 1M（1048576），`4-run` 預設就開 1M、1 個 stream。**只收文字**：模型本身有視覺塔，但 TensorFold v1.4.1 的 Qwen4 原生伺服器只在 Mac（Metal）上做了讀圖，CUDA 上加 `--vision` 會拒絕啟動，所以 `4-run` 對它不開讀圖。（v1.4.0 時還要替它加 `--spill-gib 0`，因為預設的 SSD spill 會自動開 Qwen4 不支援的 `--learn`；v1.4.1 上游已經修好，不用再加） |
+| 1 | `yikoudazhong/Qwen3.8-Flash-Next-Uncensored-TF-4bit-MTP`：Qwen3.8 Flash Next **Uncensored**（約 105 GiB）。從 `orcarouter/Qwen3.8-Flash-Next-Uncensored` 轉成跟 TensorFold 官方 MLX 4-bit + MTP 一模一樣的格式（3747 個權重的名稱、分檔、dtype、形狀和 `config.json` 都相同），所以走同一套程式，讀圖、MTP 都一樣。⚠️ 模型的安全限制被移除了（abliterated），會回答原版拒絕的內容，用途和後果自己負責；這是個人轉檔，不是 TensorFold 或 Qwen 官方出的 |
+| 2 | `TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP`：Qwen3.8 Flash Next（MLX 4-bit + MTP，CUDA 主要驗證路線） |
+| 3 | `TensorFold/Qwen4-35B-A3B-TFQ-4.60`：Qwen4 35B-A3B（TFQ 4.60），context 最長 1M（1048576），`4-run` 預設就開 1M、1 個 stream。**只收文字**：模型本身有視覺塔，但 TensorFold v1.4.1 的 Qwen4 原生伺服器只在 Mac（Metal）上做了讀圖，CUDA 上加 `--vision` 會拒絕啟動，所以 `4-run` 對它不開讀圖。（v1.4.0 時還要替它加 `--spill-gib 0`，因為預設的 SSD spill 會自動開 Qwen4 不支援的 `--learn`；v1.4.1 上游已經修好，不用再加） |
 
 也可以在 PowerShell 直接指定編號、`all`，或 Hugging Face repo 名稱（清單以外的模型也行）：
 
 ```powershell
-.\3-pull.ps1 2
+.\3-pull.ps1 3
 .\3-pull.ps1 all
 .\3-pull.ps1 TensorFold/Qwen4-35B-A3B-TFQ-4.60
 ```
@@ -93,14 +94,14 @@
 - 全部下載時一個一個下，某個失敗會繼續下一個，最後列出沒下載完成的；重跑會接著下載。
 - **Qwen4 會自動補 tokenizer**：`TensorFold/Qwen4-35B-A3B-TFQ-4.60` 只附 `tiktoken.model`，沒有 `tokenizer.json`；TensorFold v1.3.10 只對官方 Qwen4 Ultra 那一版會自己補，其他 Qwen4 會啟動失敗（`cannot read …/tokenizer.json (UnsupportedModel)`）。v1.4.0 起也認得 TensorFold 重新發布的 V2b 版（包括這個 TFQ-4.60），改用伺服器旁邊的 `share\tensorfold\tokenizers\qwen4-ultra`；這個資料夾官方只有 macOS/Linux 發布壓縮檔附，自己編譯沒有，沒有就報 `cannot load pinned Qwen4 Ultra release tokenizer assets (FileNotFound)`。所以補兩個地方：`2-build` 編完把它裝進 `zig-out\native\share`；`3-pull` 下載完、`4-run` 啟動前，再從 Qwen 官方 `Qwen/Qwen4-35B-A3B` 的 `tokenizer-compat/`（固定版本）下載 `tokenizer.json`、`chat_template.jinja` 放進模型資料夾，SHA-256 跟 TensorFold 原始碼裡釘死的 Qwen4 tokenizer 一樣才放；模型的 `tiktoken.model` 不是同一份詞表就不補。已經有的檔案不會動。
 - 不固定版本：每次都抓 Hugging Face 上最新的（main），模型有更新時重跑就會更新。
-- 模型清單在 `models.ps1`（`3-pull` 和 `4-run` 共用），要加新選項就照格式加一行：`Repo` 是 Hugging Face repo，`Name` 是伺服器的 model 名稱。**新模型加在最後面**：`4-run` 記的是編號，插在中間會讓上次記的編號指到別的模型。
+- 模型清單在 `models.ps1`（`3-pull` 和 `4-run` 共用），要加新選項就照格式加一行：`Repo` 是 Hugging Face repo，`Name` 是伺服器的 model 名稱。清單順序就是選單編號，可以插在任何位置：`4-run` 記的是上次用的 repo 名稱，不是編號。
 
 ## 4-run 選模型
 
 雙擊 `4-run.cmd` 會列出 `models.ps1` 裡的模型（還沒下載的會標出來，不能選）：
 
 - **第一次**：一直等你輸入編號。
-- **之後**：選過的編號存在 `%USERPROFILE%\source\repos\TensorFold\lan\4-run-model.txt`，畫面會倒數 30 秒，時間到或直接按 Enter 就用上次的；30 秒內輸入別的編號就換模型，並記成新的。
+- **之後**：選過的模型（repo 名稱）存在 `%USERPROFILE%\source\repos\TensorFold\lan\4-run-model.txt`，畫面會倒數 30 秒，時間到或直接按 Enter 就用上次的；30 秒內輸入別的編號就換模型，並記成新的。舊版記的是編號，會照舊的清單順序自動換成對應的模型。
 - 開始打字後就不再倒數，等你按 Enter。
 - 用 `-Model` 指定時不問，也會記下來。
 - `5-remove-build` 會保留這個記錄（跟 API key 一起放在 `lan`），`6-remove-all` 會一起刪掉。
@@ -115,7 +116,7 @@
 
 | 參數 | 預設 | 說明 |
 |---|---|---|
-| `-Model` | 自動 | 要跑哪個模型：`models.ps1` 清單的編號，或 Hugging Face repo 名稱，例如 `.\4-run.ps1 -Model 2`，給了就不問。不給的話會列出來選，見上面「4-run 選模型」 |
+| `-Model` | 自動 | 要跑哪個模型：`models.ps1` 清單的編號，或 Hugging Face repo 名稱，例如 `.\4-run.ps1 -Model 3`，給了就不問。不給的話會列出來選，見上面「4-run 選模型」 |
 | `-Context` | 看模型 | 每個 stream 的 token 上限。Flash Next 預設 131072、最多 262144；Qwen4 預設 1048576（1M）、最多 1M。超過模型上限會自動改成上限 |
 | `-Parallel` | 看模型 | 同時處理幾個請求。Flash Next 預設 2：131072 × 2 約 8 GiB，要 4 個就搭配 `-Context 65536`（約 10 GiB）。Qwen4 預設 1：1M 約 20 GiB，要 2 個可以用 `-Context 524288 -Parallel 2` |
 | `-NoThinking` | 關 | 加上去就不思考、直接回答 |
