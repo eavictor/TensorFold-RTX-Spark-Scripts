@@ -101,7 +101,7 @@
 雙擊 `4-run.cmd` 會列出 `models.ps1` 裡的模型（還沒下載的會標出來，不能選）：
 
 - **第一次**：一直等你輸入編號。
-- **之後**：選過的模型（repo 名稱）存在 `%USERPROFILE%\source\repos\TensorFold\lan\4-run-model.txt`，畫面會倒數 30 秒，時間到或直接按 Enter 就用上次的；30 秒內輸入別的編號就換模型，並記成新的。舊版記的是編號，會照舊的清單順序自動換成對應的模型。
+- **之後**：選過的模型（repo 名稱）存在 `%USERPROFILE%\source\repos\TensorFold\lan\4-run-model.txt`，畫面會倒數 30 秒，時間到或直接按 Enter 就用上次的；30 秒內輸入別的編號就換模型，並記成新的。
 - 開始打字後就不再倒數，等你按 Enter。
 - 用 `-Model` 指定時不問，也會記下來。
 - `5-remove-build` 會保留這個記錄（跟 API key 一起放在 `lan`），`6-remove-all` 會一起刪掉。

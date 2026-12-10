@@ -19,9 +19,6 @@ $Models = @(
     [pscustomobject]@{ Repo = 'TensorFold/Qwen4-35B-A3B-TFQ-4.60';          Name = 'qwen4-35b-a3b'; Desc = 'Qwen4 35B-A3B（TFQ 4.60，1M context，只收文字）';             Vision = $false; Tokenizer = 'qwen4'; Context = 1048576; Parallel = 1; ExtraArgs = @() }
 )
 
-# 舊版 4-run 記的是編號，照當時的清單順序換回 repo 名稱（新版直接記 repo 名稱）
-$LegacyModelOrder = @('TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP', 'TensorFold/Qwen4-35B-A3B-TFQ-4.60')
-
 # 清單以外的 repo：用 repo 名稱的後半段當 model 名稱
 function Get-ModelEntry([string]$Repo) {
     $m = $Models | Where-Object { $_.Repo -eq $Repo } | Select-Object -First 1

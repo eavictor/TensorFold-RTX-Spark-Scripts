@@ -129,11 +129,10 @@ if ($Model) {
     $downloaded = @{}
     for ($i = 0; $i -lt $Models.Count; $i++) { if (Get-ModelSnapshot $Models[$i].Repo) { $downloaded[$i + 1] = $true } }
     if ($downloaded.Count -eq 0) { Fail '還沒有下載任何模型，請先跑步驟 3' }
-    # 上次選的：記的是 repo 名稱（舊版記編號，照舊清單換成 repo 名稱），要還在清單裡、模型也還在，才算數
+    # 上次選的：記的是 repo 名稱，要還在清單裡、模型也還在，才算數
     $savedNo = $null
     if (Test-Path $ModelFile) {
         $s = (Get-Content $ModelFile -Raw).Trim()
-        if ($s -match '^\d+$' -and [int]$s -ge 1 -and [int]$s -le $LegacyModelOrder.Count) { $s = $LegacyModelOrder[[int]$s - 1] }
         $no = [array]::IndexOf(@($Models | ForEach-Object Repo), $s) + 1
         if ($no -ge 1 -and $downloaded.ContainsKey($no)) { $savedNo = $no }
         else { Warn "$ModelFile 記錄的模型（'$s'）不在清單裡或還沒下載，請重新選" }
