@@ -52,6 +52,38 @@ index 46311d78f..0fb6f7ebc 100644
      const lib = b.addLibrary(.{ .name = "tfvideo", .linkage = .dynamic, .root_module = mod });
      exportOnlyTfVideo(b, lib);
      step.dependOn(&b.addInstallArtifact(lib, .{ .dest_dir = .{ .override = .{ .custom = "native/lib" } } }).step);
+diff --git a/zig/kernels/cuda/fitq_rot.cuh b/zig/kernels/cuda/fitq_rot.cuh
+index 74dc40d56..e11cfe84a 100644
+--- a/zig/kernels/cuda/fitq_rot.cuh
++++ b/zig/kernels/cuda/fitq_rot.cuh
+@@ -20,6 +20,9 @@ FQ_DEV int warp_isum(int v) {
+ // Barrier of the nt producer threads (named barrier 1, whole warps): a kernel's other threads never wait on it.
+ FQ_DEV void rbar(int nt) { asm volatile("bar.sync 1, %0;" ::"r"(nt) : "memory"); }
+ 
++// log2 of a power of two at compile time: __builtin_ctz is GCC/Clang only, MSVC host compilation (Windows) has none
++__host__ __device__ constexpr int ctz_pow2(int v) { int n = 0; while (v > 1) { v >>= 1; ++n; } return n; }
++
+ template <int E, int BS> __host__ __device__ constexpr bool rot_tx() { return BS == 32 * E && E >= 64; }
+ // A block of 32 E E values on 32 E threads (E 8: 2048 on 256): fwht_hi runs its stages past 32 E in one exchange.
+ template <int E, int BS> __host__ __device__ constexpr bool rot_hx() { return BS == 32 * E * E && E < 64; }
+@@ -34,7 +37,7 @@ __host__ __device__ constexpr int rot_smem(int D, int BS, int E) {
+ // Stages h < E in-thread, < 32 E by SHFL, wider by shared memory or a warp transpose: same a +- b in every path.
+ template <int E, int BS> FQ_DEV void fwht_cta(float (&x)[E], int tid, int nt, int lane, float* sm) {
+     if constexpr (rot_tx<E, BS>()) {
+-        constexpr int LE = __builtin_ctz(E), C = LE - 5, NB = 1 << C, ROW = E + 4;
++        constexpr int LE = ctz_pow2(E), C = LE - 5, NB = 1 << C, ROW = E + 4;
+ #pragma unroll
+         for (int h = 1; h < E; h <<= 1)
+ #pragma unroll
+@@ -211,7 +214,7 @@ FQ_DEV void rot_row(size_t row, int tid, int nt, const uint16_t* in, int ldi, in
+     const float s = amax > 0.f && !bad ? fdiv(127.f, amax) : 0.f;
+     int sum = 0;
+     if constexpr (TX) {
+-        constexpr int LE = __builtin_ctz(E), NB = E / 32;
++        constexpr int LE = ctz_pow2(E), NB = E / 32;
+         int8_t* dst = xq + row * ldq + w * BS + lane * NB;
+ #pragma unroll
+         for (int r = 0; r < 32; ++r) {
 diff --git a/zig/src/core/tfvideo.zig b/zig/src/core/tfvideo.zig
 index a0f9d5c5e..dc2495a47 100644
 --- a/zig/src/core/tfvideo.zig
@@ -96,49 +128,6 @@ index a0f9d5c5e..dc2495a47 100644
          break @import("sys").DynLib.open(name) catch continue;
      } else null) orelse {
          @import("sys").optional_libraries.warn(.video);
-diff --git a/zig/src/families/qwen3_5/cuda_draft_quant_cache.zig b/zig/src/families/qwen3_5/cuda_draft_quant_cache.zig
-index f5eb2d1c1..d4dd472bf 100644
---- a/zig/src/families/qwen3_5/cuda_draft_quant_cache.zig
-+++ b/zig/src/families/qwen3_5/cuda_draft_quant_cache.zig
-@@ -9,6 +9,11 @@ const layout_version = "x-start draft quant: MLX affine-4 group 64, scale bf16((
- const block = 16 << 20;
- const Header = extern struct { magic: [8]u8, key: [32]u8, entries: u64, payload: u64, blocks: u64 };
- 
-+/// The cache maps files only on Linux (`open` returns null elsewhere), and Windows has no munmap to link against.
-+fn unmapFile(map: []align(std.heap.page_size_min) const u8) void {
-+    if (builtin.os.tag == .linux) std.posix.munmap(map);
-+}
-+
- fn flag() !bool {
-     return @import("sys").environment.read(bool, "TF_X_DRAFT_CACHE", false);
- }
-@@ -44,7 +49,7 @@ pub const Cache = struct {
- 
-     pub fn readFile(gpa: std.mem.Allocator, path: [:0]const u8, key: [32]u8) !Cache {
-         const m = try mapVerified(path, key);
--        errdefer std.posix.munmap(m.map);
-+        errdefer unmapFile(m.map);
-         return .{ .gpa = gpa, .path = try gpa.dupeSentinel(u8, path, 0), .map = m.map, .payload = m.payload, .entries = m.entries };
-     }
- 
-@@ -90,7 +95,7 @@ pub const Cache = struct {
-     }
- 
-     fn unmap(c: *Cache) void {
--        if (c.map) |m| std.posix.munmap(m);
-+        if (c.map) |m| unmapFile(m);
-         c.map = null;
-         c.payload = &.{};
-     }
-@@ -163,7 +168,7 @@ fn mapVerified(path: [:0]const u8, key: [32]u8) !Mapped {
-     if (linux.errno(linux.statx(fd, "", linux.AT.EMPTY_PATH, .{ .SIZE = true }, &st)) != .SUCCESS) return error.StatFailed;
-     if (st.size < @sizeOf(Header)) return error.Short;
-     const map = try std.posix.mmap(null, st.size, .{ .READ = true }, .{ .TYPE = .PRIVATE }, fd, 0);
--    errdefer std.posix.munmap(map);
-+    errdefer unmapFile(map);
-     const hd: *align(1) const Header = @ptrCast(map.ptr);
-     if (!std.mem.eql(u8, &hd.magic, magic) or !std.mem.eql(u8, &hd.key, &key)) return error.NotOurs;
-     const blocks = std.math.divCeil(u64, hd.payload, block) catch return error.NotOurs;
 diff --git a/zig/tests/qwen3_asr_cuda.zig b/zig/tests/qwen3_asr_cuda.zig
 index 7ef08eb65..5bc7626f1 100644
 --- a/zig/tests/qwen3_asr_cuda.zig

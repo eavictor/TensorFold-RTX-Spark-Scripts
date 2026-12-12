@@ -8,7 +8,7 @@
       已經有就只補裝 ARM64 C++ 編譯器和 CMake（步驟 2 編圖片解碼程式庫要用）
     - 檢查 CUDA Toolkit 13.x：沒有就停止，開下載頁請你手動裝（winget 沒有 arm64 版）
     - Git（winget 預設安裝）＋ 全域設定
-    - TensorFold 固定用 v1.4.1 發布版本（改設定區的 $TfTag 可以換版本），clone 或切換到那一版
+    - TensorFold 固定用 v1.4.2 發布版本（改設定區的 $TfTag 可以換版本），clone 或切換到那一版
       原始碼放在 %USERPROFILE%\source\repos（舊的 C:\dev\TensorFold 會搬過去）
     - Zig：讀原始碼裡的 .zig-version，安裝完全相同的版本
       （先用 winget；winget 沒有那個版本就從 ziglang.org 下載並核對檢查碼）
@@ -25,7 +25,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $ReposDir   = Join-Path $env:USERPROFILE 'source\repos'
 $TfRoot     = Join-Path $ReposDir 'TensorFold'
 $TfRepo     = 'https://github.com/ashhart/TensorFold.git'
-$TfTag      = 'v1.4.1'               # 固定版本（不抓 GitHub 最新版）；要換版本就改這裡
+$TfTag      = 'v1.4.2'               # 固定版本（不抓 GitHub 最新版）；要換版本就改這裡
 $XgDir      = Join-Path $TfRoot 'xgrammar'   # 跟官方 docs/WINDOWS.md 一樣，放在 TensorFold 資料夾裡
 $XgRepo     = 'https://github.com/mlc-ai/xgrammar'
 $XgFallbackTag = 'v0.2.8'            # 讀不到 TensorFold 文件指定的版本時才用
@@ -281,26 +281,15 @@ if (-not (Test-Path (Join-Path $TfRoot '.git'))) {
     if ($cur -ne $TfTag) {
         Write-Host "  目前是 '$cur'，切換到 $TfTag"
         & git -C $TfRoot fetch --tags --force origin
-        # 舊版 Windows 修正檔改過的檔案：還原成原版，新版不套用舊 patch
+        # 切版本前把原始碼還原成原版（舊版的 Windows 修正不帶到新版，步驟 2 會套新版的修正檔）
+        # 只還原 git 追蹤的檔案；deps、lan、patches、xgrammar、zig-out 這些沒被追蹤的不會動
         $dirty = @(& git -C $TfRoot status --porcelain --untracked-files=no)
-        $switchOk = $true
         if ($dirty.Count -gt 0) {
-            $patchFiles = @(Get-ChildItem $PSScriptRoot -Filter 'tensorfold-*-windows-arm64.patch' -ErrorAction SilentlyContinue |
-                ForEach-Object { Select-String -Path $_.FullName -Pattern '^\+\+\+ b/(.+)$' } | ForEach-Object { $_.Matches[0].Groups[1].Value })
-            $changed = @($dirty | ForEach-Object { $_.Substring(3).Trim() })
-            $other = @($changed | Where-Object { $patchFiles -notcontains $_ })
-            if ($other.Count -gt 0) {
-                Bad "原始碼有 Windows 修正以外的改動，不自動切換版本：$($other -join ', ')"
-                $switchOk = $false
-            } else {
-                & git -C $TfRoot checkout -- @changed
-                Ok "已還原舊版的 Windows 修正（$($changed.Count) 個檔案）"
-            }
+            & git -C $TfRoot checkout -- .
+            Ok "已把原始碼還原成原版（$($dirty.Count) 個檔案）"
         }
-        if ($switchOk) {
-            & git -C $TfRoot checkout $TfTag
-            if ($LASTEXITCODE -ne 0) { Bad "切換到 $TfTag 失敗" }
-        }
+        & git -C $TfRoot checkout $TfTag
+        if ($LASTEXITCODE -ne 0) { Bad "切換到 $TfTag 失敗" }
     }
 }
 if (Test-Path (Join-Path $TfRoot '.git')) {
