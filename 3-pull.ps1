@@ -5,8 +5,7 @@
   也可以直接指定：.\3-pull.ps1 2　或　.\3-pull.ps1 all　或　.\3-pull.ps1 TensorFold/Qwen4-35B-A3B-TFQ-4.60
 
   每次都抓 Hugging Face 上最新的版本（main），不固定版本。
-  位置：Hugging Face 預設快取
-        %HF_HUB_CACHE%，或 %HF_HOME%\hub，或 %USERPROFILE%\.cache\huggingface\hub
+  位置：這個資料夾的 models\（Hugging Face 快取格式）
 
   中斷後重跑會接著下載，已經下載完的檔案會重新核對。
 #>
@@ -15,7 +14,7 @@ $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 # ---------------- 設定 ----------------
-$TfRoot = Join-Path $env:USERPROFILE 'source\repos\TensorFold'
+. (Join-Path $PSScriptRoot 'paths.ps1')   # $TfRoot、$ModelsDir、$CacheHome
 # 可以選的模型在 models.ps1（跟 4-run 共用）
 # --------------------------------------
 
@@ -23,12 +22,7 @@ function Step([string]$m) { Write-Host ''; Write-Host "==> $m" -ForegroundColor 
 function Ok([string]$m)   { Write-Host "  [OK] $m" -ForegroundColor Green }
 function Bad([string]$m)  { Write-Host "  [X]  $m" -ForegroundColor Red }
 function Fail([string]$m) { Bad $m; Write-Host ''; Write-Host '下載沒有完成。' -ForegroundColor Red; exit 1 }
-function Get-HubCache {
-    if ($env:HF_HUB_CACHE) { return $env:HF_HUB_CACHE }
-    if ($env:HF_HOME) { return (Join-Path $env:HF_HOME 'hub') }
-    $home_ = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
-    return (Join-Path $home_ '.cache\huggingface\hub')
-}
+function Get-HubCache { return $ModelsDir }
 
 $modelsFile = Join-Path $PSScriptRoot 'models.ps1'
 if (-not (Test-Path $modelsFile)) { Fail "找不到 $modelsFile（模型清單），要跟這個 script 放在同一個資料夾" }
@@ -36,6 +30,17 @@ if (-not (Test-Path $modelsFile)) { Fail "找不到 $modelsFile（模型清單�
 
 $server = Join-Path $TfRoot 'zig-out\native\bin\tensorfold-native.exe'
 if (-not (Test-Path $server)) { Fail "找不到 $server，請先跑步驟 2" }
+
+# 模型放在這個資料夾的 models\、伺服器的快取（SSD spill 等）放在 cache\：只對這個視窗和它開的伺服器有效
+# HOME 改掉之後，Hugging Face 的登入 token 檔（%USERPROFILE%\.cache\huggingface\token）會找不到，所以先讀進 HF_TOKEN
+if (-not $env:HF_TOKEN) {
+    $tokFile = Join-Path $env:USERPROFILE '.cache\huggingface\token'
+    if ($env:HF_HOME -and (Test-Path (Join-Path $env:HF_HOME 'token'))) { $tokFile = Join-Path $env:HF_HOME 'token' }
+    if (Test-Path $tokFile) { $env:HF_TOKEN = (Get-Content $tokFile -Raw).Trim() }
+}
+$env:HF_HUB_CACHE = $ModelsDir
+$env:HOME = $CacheHome
+New-Item -ItemType Directory -Force -Path $ModelsDir, $CacheHome | Out-Null
 
 # 選模型：參數可以是編號、repo 名稱或 all；沒給就列出來讓你選，直接按 Enter 是全部
 if (-not $Model) {

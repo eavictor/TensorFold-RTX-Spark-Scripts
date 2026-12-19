@@ -2,13 +2,13 @@
   TensorFold on NVIDIA RTX Spark (Windows on Arm) - 步驟 4/4：啟動 TensorFold
 
   模型：步驟 3 下載的模型（清單在 models.ps1），啟動時會列出來選：
-        第一次一直等你輸入編號；選過的模型（repo 名稱）存在 TensorFold\lan\4-run-model.txt，
+        第一次一直等你輸入編號；選過的模型（repo 名稱）存在 tensorfold\lan\4-run-model.txt，
         之後 30 秒內沒輸入（或直接按 Enter）就用上次的。也可以用 -Model 指定
   伺服器會在「另一個視窗」執行，關掉那個視窗或按 Ctrl+C 就會停止。
   這個 script 會等伺服器載入完成；預設不送測試問題（會佔 KV cache），要測試加 -Test。
 
   預設讓同一個區域網路的其他機器也能連（--host 0.0.0.0）：
-    - 第一次會產生 API key（存在 TensorFold\lan\api-key.txt，只有你的帳號能讀），
+    - 第一次會產生 API key（存在 tensorfold\lan\api-key.txt，只有你的帳號能讀），
       其他機器要帶這個 key 才能用
     - 第一次會加一條 Windows 防火牆規則（只開這個埠號、只限同一個子網路、只在私人/網域網路），
       會跳一次系統管理員確認
@@ -51,7 +51,7 @@ $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 # ---------------- 設定 ----------------
-$TfRoot     = Join-Path $env:USERPROFILE 'source\repos\TensorFold'
+. (Join-Path $PSScriptRoot 'paths.ps1')   # $TfRoot、$ModelsDir、$CacheHome
 # 模型清單在 models.ps1（跟 3-pull 共用）
 $LoadTimeoutMin = 15
 $LanDir     = Join-Path $TfRoot 'lan'
@@ -63,12 +63,7 @@ function Step([string]$m) { Write-Host ''; Write-Host "==> $m" -ForegroundColor 
 function Ok([string]$m)   { Write-Host "  [OK] $m" -ForegroundColor Green }
 function Warn([string]$m) { Write-Host "  [!!] $m" -ForegroundColor Yellow }
 function Fail([string]$m) { Write-Host "  [X]  $m" -ForegroundColor Red; exit 1 }
-function Get-HubCache {
-    if ($env:HF_HUB_CACHE) { return $env:HF_HUB_CACHE }
-    if ($env:HF_HOME) { return (Join-Path $env:HF_HOME 'hub') }
-    $home_ = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
-    return (Join-Path $home_ '.cache\huggingface\hub')
-}
+function Get-HubCache { return $ModelsDir }
 # 這台電腦在區域網路上的 IPv4（排除 loopback、自動私人位址 169.254、Hyper-V/WSL 虛擬網卡）
 function Get-LanAddresses {
     @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object {
@@ -166,6 +161,17 @@ Ok "$ModelRepo（model 名稱：$ServeName）"
 
 Step '啟動前檢查'
 $server = Join-Path $TfRoot 'zig-out\native\bin\tensorfold-native.exe'
+
+# 模型放在這個資料夾的 models\、伺服器的快取（SSD spill 等）放在 cache\：只對這個視窗和它開的伺服器有效
+# HOME 改掉之後，Hugging Face 的登入 token 檔（%USERPROFILE%\.cache\huggingface\token）會找不到，所以先讀進 HF_TOKEN
+if (-not $env:HF_TOKEN) {
+    $tokFile = Join-Path $env:USERPROFILE '.cache\huggingface\token'
+    if ($env:HF_HOME -and (Test-Path (Join-Path $env:HF_HOME 'token'))) { $tokFile = Join-Path $env:HF_HOME 'token' }
+    if (Test-Path $tokFile) { $env:HF_TOKEN = (Get-Content $tokFile -Raw).Trim() }
+}
+$env:HF_HUB_CACHE = $ModelsDir
+$env:HOME = $CacheHome
+New-Item -ItemType Directory -Force -Path $ModelsDir, $CacheHome | Out-Null
 if (-not (Test-Path $server)) { Fail "找不到 $server，請先跑步驟 2" }
 $snapshot = Get-ModelSnapshot $ModelRepo
 if (-not $snapshot) { Fail "找不到模型 $ModelRepo，請先跑步驟 3 下載它" }

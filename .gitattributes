@@ -1,0 +1,4 @@
+# 文字檔一律用 Windows 換行（CRLF）
+* text=auto eol=crlf
+# 修正檔要跟 TensorFold 原始碼一樣用 LF，換成 CRLF 的話 git apply 會對不上
+*.patch text eol=lf

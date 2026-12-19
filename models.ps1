@@ -14,7 +14,7 @@
 #   Qwen4 在 CUDA 上只認 TFQ5/TFQ6/EXL3/EXLR8 的專家權重，GGUF、MLX、NVFP4 的 uncensored 版都載不起來；
 #   這個 repo 用標準 model.safetensors.index.json 加 ngram_embedding.safetensors（TensorFold EXL3 讀取程式要找的檔名），
 #   而且自己附 tokenizer.json，所以 Tokenizer = $null
-# Qwen4 的 Vision = $false：TensorFold v1.4.2 的 Qwen4 原生伺服器在 CUDA 上一律拒絕 --vision（讀圖只做了 Metal）
+# Qwen4 的 Vision = $false：TensorFold v1.4.6 的 Qwen4 原生伺服器在 CUDA 上一律拒絕 --vision（讀圖只做了 Metal）
 #   （zig/src/families/qwen4/native_host.zig："Qwen4: --vision needs a published dense image schema"）
 # Qwen4 預設 1M context、1 個 stream：40 層裡只有 10 層是 full attention，KV cache 約 20 KiB/token，1M 約 20 GiB
 $Models = @(

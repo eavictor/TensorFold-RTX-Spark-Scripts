@@ -1,3 +1,10 @@
+### TensorFold-RTX-Spark-Scripts
+# 都由 script 下載或產生，路徑見 paths.ps1
+/tensorfold/
+/models/
+/cache/
+/zig/
+
 ### VisualStudioCode template
 .vscode/*
 !.vscode/settings.json

@@ -2,18 +2,21 @@
   TensorFold on NVIDIA RTX Spark (Windows on Arm) - 移除
 
   預設（5-remove-build.cmd）：刪除編譯環境，保留執行環境
-    刪除：TensorFold 原始碼（含 .git、.zig-cache、xgrammar、patches、deps 裡的圖片解碼程式庫原始碼）、Zig（含全域快取）、
-          CUDA Toolkit（含 Nsight 等開發工具）
+    刪除：tensorfold\ 裡的原始碼（含 .git、.zig-cache、xgrammar、patches、deps 裡的圖片解碼程式庫原始碼）、
+          zig\、cache\zig（Zig 全域編譯快取）、CUDA Toolkit（含 Nsight 等開發工具）、
+          舊版 script 放在別處的東西（%USERPROFILE%\source\repos\TensorFold、winget 或 %LOCALAPPDATA% 的 Zig 和快取、
+          %USERPROFILE%\.cache\tensorfold）
     詢問：Visual Studio 2026、Git（其他專案可能也在用，預設保留）
-    保留：zig-out（tensorfold-native.exe、tfgrammar.dll、turbojpeg.dll、libwebpdecoder.dll、tf-cuda-test.exe）、logs、模型、NVIDIA 驅動
+    保留：tensorfold\zig-out（tensorfold-native.exe、tfgrammar.dll、turbojpeg.dll、libwebpdecoder.dll、tf-cuda-test.exe）、
+          tensorfold\logs、tensorfold\lan、models\（模型）、cache\ 裡 Zig 以外的（SSD spill）、NVIDIA 驅動
     刪除前會檢查執行檔需要的 DLL：如果有 DLL 只存在 CUDA Toolkit 或 Visual Studio 裡，
     先複製到執行檔旁邊，刪完再確認執行檔還能啟動。
 
   -All（6-remove-all.cmd）：全部刪除
-    上面全部，加上 zig-out、logs、整個 TensorFold 資料夾、這個模型的 Hugging Face 快取（約 113 GB）
+    上面全部，加上這個資料夾裡的 tensorfold\、models\（全部模型）、cache\、4-run 加的防火牆規則
 
   兩種模式都「不會」動 NVIDIA 驅動：這套只能在 RTX Spark 上跑，驅動是顯示卡本身要用的。
-  也不會動：系統長路徑設定（LongPathsEnabled）、git 全域設定、這個懶人包資料夾。
+  也不會動：系統長路徑設定（LongPathsEnabled）、git 全域設定、這個資料夾裡的 script 本身。
 
   刪除前會列出清單、要你輸入 y 才開始。CUDA / VS / Git 的移除需要系統管理員，會跳一次 UAC。
 #>
@@ -30,18 +33,12 @@ $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 # ---------------- 設定（跟 1-setup / 2-build 一樣） ----------------
-$ReposDir      = Join-Path $env:USERPROFILE 'source\repos'
-$TfRoot        = Join-Path $ReposDir 'TensorFold'
-$OldXgDir      = Join-Path $ReposDir 'xgrammar'          # 舊版 script 用過的位置
-$OldTfRoot     = 'C:\dev\TensorFold'
-$OldZigDir     = 'C:\tools\zig'
-$ZigDirectRoot = Join-Path $env:LOCALAPPDATA 'Programs\zig'
-$ZigCache      = Join-Path $env:LOCALAPPDATA 'zig'         # Zig 全域編譯快取
+. (Join-Path $PSScriptRoot 'paths.ps1')   # $TfRoot、$ModelsDir、$CacheHome、$ZigRoot、$ZigCache，和舊版 script 的位置
+$ReposDir      = Split-Path $OldTfRoots[0] -Parent        # 舊版 script 用的 %USERPROFILE%\source\repos
+$OldXgDir      = Join-Path $ReposDir 'xgrammar'          # 更早的 script 用過的位置
 $WinGetPkgs    = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
 $WinGetLinks   = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
 $CudaRoot      = Join-Path $env:ProgramFiles 'NVIDIA GPU Computing Toolkit\CUDA'
-$ModelRepo     = 'TensorFold/Qwen3.8-Flash-Next-MLX-4bit-MTP'
-$ModelRev      = '2b170fa6309d5d1ee380b35636075fac7945f286'
 $KeepInTfRoot  = @('zig-out', 'logs', 'lan')              # 只刪編譯環境時，TensorFold 資料夾裡保留的東西
 $vswhere       = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 # -------------------------------------------------------------------
@@ -89,12 +86,6 @@ $GitFilter  = { $_.DisplayName -match '^Git( version [0-9.]+.*)?$' -and $_.Publi
 function Get-VsInstances {
     if (-not (Test-Path $vswhere)) { return @() }
     @(& $vswhere -products * -prerelease -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath)
-}
-function Get-HubCache {
-    if ($env:HF_HUB_CACHE) { return $env:HF_HUB_CACHE }
-    if ($env:HF_HOME) { return (Join-Path $env:HF_HOME 'hub') }
-    $home_ = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
-    return (Join-Path $home_ '.cache\huggingface\hub')
 }
 
 # ===================================================================
@@ -195,10 +186,7 @@ Write-Host "TensorFold 移除：$mode" -ForegroundColor Cyan
 $server   = Join-Path $TfRoot 'zig-out\native\bin\tensorfold-native.exe'
 $grammar  = Join-Path $TfRoot 'zig-out\native\lib\tfgrammar.dll'
 $cudaTest = Join-Path $TfRoot 'zig-out\bin\tf-cuda-test.exe'
-$hub      = Get-HubCache
-$modelDir = Join-Path $hub ('models--' + $ModelRepo.Replace('/', '--'))
-$modelLocks = Join-Path $hub ('.locks\models--' + $ModelRepo.Replace('/', '--'))
-$snapshot = Join-Path $modelDir "snapshots\$ModelRev"
+$oldDirs  = @($OldTfRoots + @($OldXgDir) + $OldZigDirs + @($OldZigCache, $OldSpill) | Where-Object { Test-Path $_ })
 
 Step '檢查'
 if (Get-Process -Name 'tensorfold-native', 'tf-cuda-test', 'zig' -ErrorAction SilentlyContinue) {
@@ -216,9 +204,10 @@ if ($All) { if (Test-Path $TfRoot) { $delDirs.Add($TfRoot) } }
 elseif (Test-Path $TfRoot) {
     Get-ChildItem -LiteralPath $TfRoot -Force | Where-Object { $KeepInTfRoot -notcontains $_.Name } | ForEach-Object { $delDirs.Add($_.FullName) }
 }
-foreach ($d in @($OldTfRoot, $OldXgDir, $OldZigDir, $ZigDirectRoot, $ZigCache)) { if (Test-Path $d) { $delDirs.Add($d) } }
+foreach ($d in $oldDirs) { $delDirs.Add($d) }
 $zigPkgs = @(); if (Test-Path $WinGetPkgs) { $zigPkgs = @(Get-ChildItem $WinGetPkgs -Directory -Filter 'zig.zig_*' -ErrorAction SilentlyContinue) }
-if ($All) { foreach ($d in @($modelDir, $modelLocks)) { if (Test-Path $d) { $delDirs.Add($d) } } }
+$zigDirs = @(@($ZigRoot, $ZigCache) + @($zigPkgs | ForEach-Object FullName) | Where-Object { Test-Path $_ })
+$dataDirs = @(); if ($All) { $dataDirs = @(@($ModelsDir, $CacheHome) | Where-Object { Test-Path $_ }) }
 
 $cudaEntries = Get-UninstallEntries $CudaFilter
 $vsInsts     = Get-VsInstances
@@ -233,8 +222,8 @@ else {
     $s = 0; foreach ($i in $srcItems) { $s += Get-Size $i }; $total += $s
     if ($srcItems.Count) { Write-Host ("  - TensorFold 原始碼、.git、.zig-cache、xgrammar 等 {0} 項（{1}）" -f $srcItems.Count, (Fmt $s)) }
 }
-foreach ($d in @($OldTfRoot, $OldXgDir, $OldZigDir)) { if (Test-Path $d) { $s = Get-Size $d; $total += $s; Write-Host ("  - 舊位置 {0}（{1}）" -f $d, (Fmt $s)) } }
-$zs = 0; foreach ($d in @($ZigDirectRoot, $ZigCache) + @($zigPkgs | ForEach-Object FullName)) { $zs += Get-Size $d }; $total += $zs
+foreach ($d in $oldDirs) { $s = Get-Size $d; $total += $s; Write-Host ("  - 舊版 script 的位置 {0}（{1}）" -f $d, (Fmt $s)) }
+$zs = 0; foreach ($d in $zigDirs) { $zs += Get-Size $d }; $total += $zs
 if ($zs) { Write-Host ("  - Zig 和它的編譯快取（{0}）" -f (Fmt $zs)) }
 if ($cudaEntries.Count -or (Test-Path $CudaRoot)) {
     $s = Get-Size $CudaRoot; $total += $s
@@ -242,7 +231,7 @@ if ($cudaEntries.Count -or (Test-Path $CudaRoot)) {
     $cudaEntries | ForEach-Object { Write-Host "      $($_.DisplayName)" }
 }
 if ($All -and (Get-NetFirewallRule -DisplayName 'TensorFold (TCP *)' -ErrorAction SilentlyContinue)) { Write-Host '  - 4-run 加的防火牆規則' }
-if ($All -and (Test-Path $modelDir)) { $s = Get-Size $modelDir; $total += $s; Write-Host ("  - 模型 {0}（{1}）" -f $ModelRepo, (Fmt $s)) }
+foreach ($d in $dataDirs) { $s = Get-Size $d; $total += $s; Write-Host ("  - {0}（{1}）" -f $d, (Fmt $s)) }
 Write-Host ("  合計約 {0}（不含 Visual Studio、Git）" -f (Fmt $total))
 
 Write-Host ''
@@ -251,9 +240,9 @@ Write-Host '  - NVIDIA 驅動（RTX Spark 顯示卡本身要用）'
 if (-not $All) {
     Write-Host "  - $TfRoot\zig-out（tensorfold-native.exe、tfgrammar.dll、turbojpeg.dll、libwebpdecoder.dll、tf-cuda-test.exe）"
     Write-Host "  - $TfRoot\logs、$TfRoot\lan（API key）、4-run 加的防火牆規則"
-    Write-Host "  - 模型 $modelDir"
+    Write-Host "  - 模型 $ModelsDir、快取 $CacheHome（Zig 編譯快取以外的）"
 }
-Write-Host '  - 系統長路徑設定、git 全域設定、這個懶人包資料夾'
+Write-Host '  - 系統長路徑設定、git 全域設定、這個資料夾裡的 script'
 
 # ---- Visual Studio、Git 要個別確認 ----
 $doVS = $false; $doGit = $false
@@ -335,7 +324,7 @@ if (-not $All) {
 
 # ---- 刪檔案 ----
 Step '刪除 TensorFold 原始碼和舊位置的資料夾'
-foreach ($d in $delDirs) { if ($d -notin @($ZigDirectRoot, $ZigCache, $modelDir, $modelLocks)) { Remove-Dir $d } }
+foreach ($d in $delDirs) { Remove-Dir $d }
 if (-not $All -and (Test-Path $TfRoot)) { Ok "保留 $TfRoot 裡的：$((Get-ChildItem -LiteralPath $TfRoot -Force | ForEach-Object Name) -join '、')" }
 if ((Test-Path $ReposDir) -and -not (Get-ChildItem $ReposDir -Force -ErrorAction SilentlyContinue)) { Remove-Item $ReposDir -Force -ErrorAction SilentlyContinue; Ok "已刪除空的 $ReposDir" }
 
@@ -343,7 +332,7 @@ Step 'Zig'
 if ($zigPkgs.Count -and (Get-Command winget -ErrorAction SilentlyContinue)) {
     winget uninstall --id zig.zig -e --all-versions --silent --accept-source-agreements | Out-Null
 }
-foreach ($d in @($zigPkgs | ForEach-Object FullName) + @($ZigDirectRoot, $ZigCache)) { Remove-Dir $d }
+foreach ($d in $zigDirs) { Remove-Dir $d }
 $zigLink = Join-Path $WinGetLinks 'zig.exe'
 if (Test-Path $zigLink) { Remove-Item $zigLink -Force -ErrorAction SilentlyContinue }
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -356,9 +345,8 @@ if (Get-Command zig -ErrorAction SilentlyContinue) { $z = (Get-Command zig).Sour
 else { Ok 'Zig 已移除' }
 
 if ($All) {
-    Step "模型 $ModelRepo"
-    Remove-Dir $modelDir
-    Remove-Dir $modelLocks
+    Step '模型和快取'
+    foreach ($d in $dataDirs) { Remove-Dir $d }
 }
 
 # ---- 系統管理員部分 ----
@@ -408,7 +396,8 @@ if (-not $All) {
         if ($h -ne [IntPtr]::Zero) { [void][TfRemove.K]::FreeLibrary($h); Ok 'tfgrammar.dll 可以載入（tool calling 可用）' }
         else { Bad "tfgrammar.dll 載入失敗（Win32 錯誤 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())），tool calling 會回 HTTP 400" }
     }
-    if (Test-Path (Join-Path $snapshot 'config.json')) { Ok "模型還在：$snapshot" } else { Warn '模型還沒下載（步驟 3）' }
+    $models = @(Get-ChildItem $ModelsDir -Directory -Filter 'models--*' -ErrorAction SilentlyContinue)
+    if ($models.Count) { Ok "模型還在：$ModelsDir（$($models.Count) 個）" } else { Warn '模型還沒下載（步驟 3）' }
 }
 
 # ---- 結果 ----

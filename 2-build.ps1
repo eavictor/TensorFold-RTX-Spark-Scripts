@@ -27,7 +27,8 @@
   參數：
     -Clean      清掉 .zig-cache 和 zig-out 後全部重編
     -SkipTests  不跑 GPU 測試
-  紀錄檔：%USERPROFILE%\source\repos\TensorFold\logs\
+  紀錄檔：這個資料夾的 tensorfold\logs\
+  Zig 的全域編譯快取放在這個資料夾的 cache\zig（ZIG_GLOBAL_CACHE_DIR）
 #>
 param([switch]$Clean, [switch]$SkipTests)
 
@@ -36,8 +37,7 @@ $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 # ---------------- 設定 ----------------
-$ReposDir   = Join-Path $env:USERPROFILE 'source\repos'
-$TfRoot     = Join-Path $ReposDir 'TensorFold'
+. (Join-Path $PSScriptRoot 'paths.ps1')   # $TfRoot、$ZigRoot、$ZigCache 等路徑，還有 Find-Zig
 $XgDir      = Join-Path $TfRoot 'xgrammar'   # 跟官方 docs/WINDOWS.md 一樣，放在 TensorFold 資料夾裡
 $XgRepo     = 'https://github.com/mlc-ai/xgrammar'
 $XgFallbackTag = 'v0.2.8'
@@ -57,22 +57,6 @@ function Step([string]$m) { Write-Host ''; Write-Host "==> $m" -ForegroundColor 
 function Ok([string]$m)   { Write-Host "  [OK] $m" -ForegroundColor Green }
 function Warn([string]$m) { Write-Host "  [!!] $m" -ForegroundColor Yellow }
 function Fail([string]$m) { Write-Host "  [X]  $m" -ForegroundColor Red; Write-Host ''; Write-Host '編譯沒有完成。' -ForegroundColor Red; exit 1 }
-function Find-Zig([string]$Version) {
-    $roots = @((Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'), (Join-Path $env:ProgramFiles 'WinGet\Packages'))
-    foreach ($r in $roots) {
-        if (-not (Test-Path $r)) { continue }
-        $hit = Get-ChildItem $r -Directory -Filter 'zig.zig_*' -ErrorAction SilentlyContinue |
-            ForEach-Object { Get-ChildItem $_.FullName -Recurse -Filter 'zig.exe' -ErrorAction SilentlyContinue } |
-            Where-Object { $_.FullName -like "*\zig-aarch64-windows-$Version\zig.exe" } |
-            Select-Object -First 1
-        if ($hit) { return $hit.FullName }
-    }
-    $direct = Join-Path $env:LOCALAPPDATA "Programs\zig\zig-aarch64-windows-$Version\zig.exe"
-    if (Test-Path $direct) { return $direct }
-    $g = Get-Command zig -ErrorAction SilentlyContinue
-    if ($g -and ((& $g.Source version 2>&1 | Out-String).Trim() -eq $Version)) { return $g.Source }
-    return $null
-}
 function Get-PeArch([string]$Path) {
     try {
         $fs = [IO.File]::OpenRead($Path)
@@ -207,6 +191,9 @@ Step "Zig $ZigVersion（.zig-version 指定的版本）"
 $zig = Find-Zig $ZigVersion
 if (-not $zig) { Fail "找不到 Zig $ZigVersion，請先跑步驟 1" }
 Ok $zig
+New-Item -ItemType Directory -Force -Path $ZigCache | Out-Null
+$env:ZIG_GLOBAL_CACHE_DIR = $ZigCache
+Ok "Zig 全域編譯快取：$ZigCache"
 
 # 2. Visual Studio ARM64 環境
 Step '載入 Visual Studio ARM64 編譯環境（vcvarsall arm64）'
@@ -305,7 +292,7 @@ if (Test-Path $winDoc) {
 }
 Step "編譯 tfgrammar.dll（xgrammar $XgTag）"
 $xg = $null
-foreach ($d in @($XgDir, (Join-Path $ReposDir 'xgrammar'))) { if (Test-Path (Join-Path $d '.git')) { $xg = $d; break } }
+if (Test-Path (Join-Path $XgDir '.git')) { $xg = $XgDir }
 if (-not $xg) {
     & git clone --branch $XgTag --recurse-submodules $XgRepo $XgDir
     if ($LASTEXITCODE -ne 0) { Pop-Location; Fail 'clone xgrammar 失敗' }
@@ -346,7 +333,9 @@ function Build-DecoderDll([string]$Name, [string]$Repo, [string]$Tag, [string[]]
     Remove-Item -Recurse -Force $bld -ErrorAction SilentlyContinue
     $log = Join-Path $LogDir "$Name-$stamp.log"
     # 明確指定 ARM64（CMake 本身可能是 x64 版、在模擬下執行，會誤判成 x64）；靜態連結 C runtime
-    $cfg = @('-S', $src, '-B', $bld, '-G', 'NMake Makefiles', '-DCMAKE_BUILD_TYPE=Release',
+    # 產生器用 Ninja（Visual Studio 的 CMake 元件內建，會用上全部核心）；找不到才退回 NMake（一次只編一個檔案）
+    $gen = if (Get-Command ninja -ErrorAction SilentlyContinue) { 'Ninja' } else { 'NMake Makefiles' }
+    $cfg = @('-S', $src, '-B', $bld, '-G', $gen, '-DCMAKE_BUILD_TYPE=Release',
              '-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_SYSTEM_PROCESSOR=ARM64',
              '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
              '-DCMAKE_POLICY_VERSION_MINIMUM=3.5') + $CMakeArgs
